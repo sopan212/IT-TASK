@@ -1,4 +1,6 @@
-import { X } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Loader2, X } from 'lucide-react';
+import { getMediaDataUrl } from '../services/mediaService';
 
 export interface PhotoPreviewItem {
   code: string;
@@ -7,6 +9,7 @@ export interface PhotoPreviewItem {
   location: string;
   statusLabel: string;
   photoUrl: string;
+  photoId?: string;
 }
 
 interface PhotoPreviewModalProps {
@@ -15,7 +18,40 @@ interface PhotoPreviewModalProps {
 }
 
 export function PhotoPreviewModal({ item, onClose }: PhotoPreviewModalProps) {
-  if (!item || !item.photoUrl) return null;
+  const [resolvedUrl, setResolvedUrl] = useState<string>('');
+  const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    if (!item) {
+      setResolvedUrl('');
+      setLoading(false);
+      return;
+    }
+
+    setResolvedUrl(item.photoUrl);
+    if (item.photoId) {
+      setLoading(true);
+      getMediaDataUrl(item.photoId)
+        .then((fullUrl) => {
+          if (active && fullUrl) {
+            setResolvedUrl(fullUrl);
+          }
+        })
+        .catch(() => {
+          // Keep thumbnail fallback
+        })
+        .finally(() => {
+          if (active) setLoading(false);
+        });
+    }
+
+    return () => {
+      active = false;
+    };
+  }, [item]);
+
+  if (!item || (!item.photoUrl && !item.photoId)) return null;
 
   return (
     <div
@@ -43,12 +79,20 @@ export function PhotoPreviewModal({ item, onClose }: PhotoPreviewModalProps) {
           </button>
         </div>
 
-        <div className="bg-black flex items-center justify-center max-h-[75dvh] overflow-hidden">
-          <img
-            src={item.photoUrl}
-            alt={`Foto ${item.code}`}
-            className="max-h-[75dvh] w-auto object-contain"
-          />
+        <div className="bg-black relative flex items-center justify-center min-h-[220px] max-h-[75dvh] overflow-hidden">
+          {resolvedUrl && (
+            <img
+              src={resolvedUrl}
+              alt={`Foto ${item.code}`}
+              className="max-h-[75dvh] w-auto object-contain"
+            />
+          )}
+          {loading && (
+            <div className="absolute bottom-3 right-3 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-black/75 text-white text-[11px]">
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              <span>Memuat resolusi penuh...</span>
+            </div>
+          )}
         </div>
 
         <div className="px-4 py-2.5 bg-[#F8FAFC] text-xs text-black/75 flex flex-wrap items-center justify-between gap-2">

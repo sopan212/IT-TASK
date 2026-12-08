@@ -1,0 +1,18 @@
+{
+  "name": "IT Support Logbook — MBA UGM Jakarta",
+  "short_name": "IT Logbook",
+  "description": "Pencatatan tugas harian IT Support, inventaris aset IT, dan laporan bulanan Excel MBA UGM Jakarta.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#F6F8FA",
+  "theme_color": "#004266",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

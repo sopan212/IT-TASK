@@ -14,11 +14,13 @@ import {
 import type { ITTask, ITTaskInput } from '../types/task';
 import type { ITAsset } from '../types/asset';
 import { compressImageToDataUrl } from '../utils/imageCompress';
+import { createMediaId, deleteMedia, saveMedia } from '../services/mediaService';
 
 interface TaskFormModalProps {
   isOpen: boolean;
   editingTask: ITTask | null;
-  existingCountForMonth: number;
+  duplicatingTask?: ITTask | null;
+  existingTasks: ITTask[];
   defaultMonthKey: string;
   userEmail: string;
   assets: ITAsset[];
@@ -49,6 +51,19 @@ function computeMinutesBetween(start: string, end: string): number {
   return diff > 0 ? diff : 0;
 }
 
+function computeNextSequence(tasks: ITTask[], dateStr: string): number {
+  const ym = dateStr.slice(0, 7).replace('-', '') || '202612';
+  const prefix = `IT-${ym}-`;
+  let maxSeq = 0;
+  for (const t of tasks) {
+    if (t.ticketCode.startsWith(prefix)) {
+      const n = Number(t.ticketCode.slice(prefix.length));
+      if (!Number.isNaN(n) && n > maxSeq) maxSeq = n;
+    }
+  }
+  return maxSeq + 1;
+}
+
 function generateTicketCode(dateStr: string, seqNumber: number): string {
   const ym = dateStr.slice(0, 7).replace('-', '') || '202612';
   return `IT-${ym}-${String(seqNumber).padStart(3, '0')}`;
@@ -57,7 +72,8 @@ function generateTicketCode(dateStr: string, seqNumber: number): string {
 export function TaskFormModal({
   isOpen,
   editingTask,
-  existingCountForMonth,
+  duplicatingTask,
+  existingTasks,
   defaultMonthKey,
   userEmail,
   assets,
@@ -68,6 +84,8 @@ export function TaskFormModal({
   const [photoLoading, setPhotoLoading] = useState(false);
   const [photoError, setPhotoError] = useState<string | null>(null);
   const [photoSizeKb, setPhotoSizeKb] = useState<number | null>(null);
+  const [pendingFullPhoto, setPendingFullPhoto] = useState<string | null>(null);
+  const [removedPhoto, setRemovedPhoto] = useState(false);
   const [form, setForm] = useState<ITTaskInput>({
     ticketCode: '',
     taskDate: getTodayDateString(),
@@ -87,9 +105,12 @@ export function TaskFormModal({
     resolutionNotes: '',
     rootCause: '',
     assetTag: '',
+    assetId: '',
     vendorNotes: '',
     completionPhoto: '',
     completionPhotoName: '',
+    photoId: '',
+    photoThumb: '',
     createdByEmail: userEmail,
   });
 
@@ -97,6 +118,8 @@ export function TaskFormModal({
     if (!isOpen) return;
     setPhotoError(null);
     setPhotoSizeKb(null);
+    setPendingFullPhoto(null);
+    setRemovedPhoto(false);
 
     if (editingTask) {
       setForm({
@@ -118,10 +141,49 @@ export function TaskFormModal({
         resolutionNotes: editingTask.resolutionNotes,
         rootCause: editingTask.rootCause,
         assetTag: editingTask.assetTag,
+        assetId: editingTask.assetId || '',
         vendorNotes: editingTask.vendorNotes,
         completionPhoto: editingTask.completionPhoto || '',
         completionPhotoName: editingTask.completionPhotoName || '',
+        photoId: editingTask.photoId || '',
+        photoThumb: editingTask.photoThumb || '',
         createdByEmail: editingTask.createdByEmail || userEmail,
+      });
+    } else if (duplicatingTask) {
+      const today = getTodayDateString();
+      const targetDate =
+        defaultMonthKey !== 'ALL' && !today.startsWith(defaultMonthKey)
+          ? `${defaultMonthKey}-01`
+          : today;
+      setForm({
+        ticketCode: generateTicketCode(
+          targetDate,
+          computeNextSequence(existingTasks, targetDate)
+        ),
+        taskDate: targetDate,
+        monthKey: targetDate.slice(0, 7),
+        startTime: duplicatingTask.startTime,
+        endTime: duplicatingTask.endTime,
+        durationMinutes: duplicatingTask.durationMinutes,
+        title: duplicatingTask.title,
+        description: duplicatingTask.description,
+        activityType: duplicatingTask.activityType,
+        category: duplicatingTask.category,
+        location: duplicatingTask.location,
+        requesterName: duplicatingTask.requesterName,
+        requesterUnit: duplicatingTask.requesterUnit,
+        priority: duplicatingTask.priority,
+        status: 'Open',
+        resolutionNotes: '',
+        rootCause: '',
+        assetTag: duplicatingTask.assetTag,
+        assetId: duplicatingTask.assetId || '',
+        vendorNotes: '',
+        completionPhoto: '',
+        completionPhotoName: '',
+        photoId: '',
+        photoThumb: '',
+        createdByEmail: userEmail,
       });
     } else {
       const today = getTodayDateString();
@@ -130,7 +192,10 @@ export function TaskFormModal({
           ? `${defaultMonthKey}-01`
           : today;
       setForm({
-        ticketCode: generateTicketCode(targetDate, existingCountForMonth + 1),
+        ticketCode: generateTicketCode(
+          targetDate,
+          computeNextSequence(existingTasks, targetDate)
+        ),
         taskDate: targetDate,
         monthKey: targetDate.slice(0, 7),
         startTime: '08:30',
@@ -148,13 +213,23 @@ export function TaskFormModal({
         resolutionNotes: '',
         rootCause: '',
         assetTag: '',
+        assetId: '',
         vendorNotes: '',
         completionPhoto: '',
         completionPhotoName: '',
+        photoId: '',
+        photoThumb: '',
         createdByEmail: userEmail,
       });
     }
-  }, [isOpen, editingTask, existingCountForMonth, defaultMonthKey, userEmail]);
+  }, [
+    isOpen,
+    editingTask,
+    duplicatingTask,
+    existingTasks,
+    defaultMonthKey,
+    userEmail,
+  ]);
 
   if (!isOpen) return null;
 
@@ -168,10 +243,14 @@ export function TaskFormModal({
     setPhotoLoading(true);
     setPhotoError(null);
     try {
-      const { dataUrl, sizeBytes } = await compressImageToDataUrl(file);
+      const { dataUrl, thumbDataUrl, sizeBytes } =
+        await compressImageToDataUrl(file);
+      setPendingFullPhoto(dataUrl);
+      setRemovedPhoto(false);
       setForm((prev) => ({
         ...prev,
-        completionPhoto: dataUrl,
+        photoThumb: thumbDataUrl,
+        completionPhoto: '',
         completionPhotoName: file.name,
       }));
       setPhotoSizeKb(Math.max(1, Math.round(sizeBytes / 1024)));
@@ -217,10 +296,21 @@ export function TaskFormModal({
     setSaving(true);
     try {
       const monthKey = form.taskDate.slice(0, 7);
+      let nextPhotoId = form.photoId || '';
+
+      if (pendingFullPhoto) {
+        nextPhotoId = nextPhotoId || createMediaId('task');
+        await saveMedia(nextPhotoId, 'task', pendingFullPhoto, userEmail);
+      } else if (removedPhoto && editingTask?.photoId) {
+        await deleteMedia(editingTask.photoId);
+        nextPhotoId = '';
+      }
+
       await onSubmit(
         {
           ...form,
           monthKey,
+          photoId: nextPhotoId,
           createdByEmail: userEmail,
         },
         editingTask?.id
@@ -600,6 +690,7 @@ export function TaskFormModal({
                     setForm((prev) => ({
                       ...prev,
                       assetTag: selected.assetCode,
+                      assetId: selected.id,
                       location: selected.location || prev.location,
                       requesterUnit: selected.department || prev.requesterUnit,
                     }));
@@ -693,20 +784,23 @@ export function TaskFormModal({
               </p>
             )}
 
-            {form.completionPhoto && (
+            {(pendingFullPhoto || form.photoThumb || form.completionPhoto) && (
               <div className="relative rounded-lg overflow-hidden border border-black/15 bg-black/5">
                 <img
-                  src={form.completionPhoto}
+                  src={pendingFullPhoto || form.photoThumb || form.completionPhoto}
                   alt="Preview foto selesai tugas"
                   className="w-full max-h-52 object-cover"
                 />
                 <button
                   type="button"
                   onClick={() => {
+                    setPendingFullPhoto(null);
+                    setRemovedPhoto(true);
                     setForm((prev) => ({
                       ...prev,
                       completionPhoto: '',
                       completionPhotoName: '',
+                      photoThumb: '',
                     }));
                     setPhotoSizeKb(null);
                   }}

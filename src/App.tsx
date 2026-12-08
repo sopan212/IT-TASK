@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import {
   onAuthStateChanged,
   signInWithPopup,
@@ -8,12 +8,14 @@ import {
 import {
   BookOpen,
   Calendar,
+  CheckCircle2,
   FileSpreadsheet,
   HardDrive,
   LayoutDashboard,
   ListChecks,
   LogOut,
   Plus,
+  X,
 } from 'lucide-react';
 import {
   ALLOWED_ADMIN_EMAIL,
@@ -41,15 +43,34 @@ import { matchesDepartmentFilter } from './constants/itReference';
 import { LoginView } from './components/LoginView';
 import { DashboardSummary } from './components/DashboardSummary';
 import { TaskTable } from './components/TaskTable';
-import { TaskFormModal } from './components/TaskFormModal';
-import { ReferenceView } from './components/ReferenceView';
 import {
   PhotoPreviewModal,
   type PhotoPreviewItem,
 } from './components/PhotoPreviewModal';
-import { AssetsView } from './components/AssetsView';
-import { AssetFormModal } from './components/AssetFormModal';
-import { AssetImportModal } from './components/AssetImportModal';
+
+const TaskFormModal = lazy(() =>
+  import('./components/TaskFormModal').then((m) => ({
+    default: m.TaskFormModal,
+  }))
+);
+const AssetFormModal = lazy(() =>
+  import('./components/AssetFormModal').then((m) => ({
+    default: m.AssetFormModal,
+  }))
+);
+const AssetImportModal = lazy(() =>
+  import('./components/AssetImportModal').then((m) => ({
+    default: m.AssetImportModal,
+  }))
+);
+const AssetsView = lazy(() =>
+  import('./components/AssetsView').then((m) => ({ default: m.AssetsView }))
+);
+const ReferenceView = lazy(() =>
+  import('./components/ReferenceView').then((m) => ({
+    default: m.ReferenceView,
+  }))
+);
 
 type ActiveTab = 'logbook' | 'assets' | 'dashboard' | 'reference';
 
@@ -80,12 +101,33 @@ export function App() {
   // Modal state
   const [modalOpen, setModalOpen] = useState(false);
   const [editingTask, setEditingTask] = useState<ITTask | null>(null);
+  const [duplicatingTask, setDuplicatingTask] = useState<ITTask | null>(null);
   const [assetModalOpen, setAssetModalOpen] = useState(false);
   const [editingAsset, setEditingAsset] = useState<ITAsset | null>(null);
   const [assetImportOpen, setAssetImportOpen] = useState(false);
   const [previewPhotoItem, setPreviewPhotoItem] =
     useState<PhotoPreviewItem | null>(null);
   const [exporting, setExporting] = useState(false);
+  const [toast, setToast] = useState<{
+    message: string;
+    type: 'success' | 'error';
+  } | null>(null);
+  const [confirmDialog, setConfirmDialog] = useState<{
+    title: string;
+    message: string;
+    onConfirm: () => Promise<void>;
+  } | null>(null);
+  const [confirmLoading, setConfirmLoading] = useState(false);
+
+  const showToast = (message: string, type: 'success' | 'error' = 'success') => {
+    setToast({ message, type });
+  };
+
+  useEffect(() => {
+    if (!toast) return;
+    const timer = setTimeout(() => setToast(null), 3500);
+    return () => clearTimeout(timer);
+  }, [toast]);
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
@@ -204,21 +246,27 @@ export function App() {
   const handleSaveTask = async (data: ITTaskInput, editingId?: string) => {
     if (editingId) {
       await updateTask(editingId, data);
+      showToast(`Log ${data.ticketCode} berhasil diperbarui.`);
     } else {
       await createTask(data);
+      showToast(`Log ${data.ticketCode} berhasil disimpan.`);
     }
   };
 
-  const handleDeleteTask = async (task: ITTask) => {
-    const confirmed = window.confirm(
-      `Hapus catatan ${task.ticketCode} ("${task.title}")?`
-    );
-    if (!confirmed) return;
-    await deleteTask(task.id);
+  const handleDeleteTask = (task: ITTask) => {
+    setConfirmDialog({
+      title: `Hapus Log ${task.ticketCode}?`,
+      message: `Catatan tugas "${task.title}" akan dihapus permanen dari database.`,
+      onConfirm: async () => {
+        await deleteTask(task.id, task.photoId);
+        showToast(`Log ${task.ticketCode} dihapus.`);
+      },
+    });
   };
 
   const handleQuickStatusChange = async (id: string, status: TaskStatus) => {
     await updateTaskStatus(id, status);
+    showToast(`Status diperbarui ke ${status}.`);
   };
 
   const handleExportExcel = async () => {
@@ -232,6 +280,7 @@ export function App() {
         user.displayName || 'IT Support MBA UGM Jakarta',
         user.email || ''
       );
+      showToast('Laporan bulanan Excel berhasil diunduh.');
     } finally {
       setExporting(false);
     }
@@ -240,21 +289,27 @@ export function App() {
   const handleSaveAsset = async (data: ITAssetInput, editingId?: string) => {
     if (editingId) {
       await updateAsset(editingId, data);
+      showToast(`Aset ${data.assetCode} berhasil diperbarui.`);
     } else {
       await createAsset(data);
+      showToast(`Aset ${data.assetCode} berhasil ditambahkan.`);
     }
   };
 
-  const handleDeleteAsset = async (asset: ITAsset) => {
-    const confirmed = window.confirm(
-      `Hapus data aset ${asset.assetCode} ("${asset.deviceName}")?`
-    );
-    if (!confirmed) return;
-    await deleteAsset(asset.id);
+  const handleDeleteAsset = (asset: ITAsset) => {
+    setConfirmDialog({
+      title: `Hapus Aset ${asset.assetCode}?`,
+      message: `Data aset "${asset.deviceName}" akan dihapus permanen.`,
+      onConfirm: async () => {
+        await deleteAsset(asset.id, asset.photoId);
+        showToast(`Aset ${asset.assetCode} dihapus.`);
+      },
+    });
   };
 
   const handleImportAssetsBatch = async (items: ITAssetInput[]) => {
     await createAssetsBatch(items);
+    showToast(`${items.length} data aset berhasil diimpor ke Firebase.`);
   };
 
   const handleExportAssetsExcel = async (filteredAssets: ITAsset[]) => {
@@ -265,6 +320,7 @@ export function App() {
       user.displayName || 'IT Support MBA UGM Jakarta',
       user.email || ''
     );
+    showToast('File Excel inventaris aset berhasil diunduh.');
   };
 
   if (!authReady) {
@@ -473,11 +529,24 @@ export function App() {
               departmentFilter={departmentFilter}
               onDepartmentFilterChange={setDepartmentFilter}
               onEdit={(task) => {
+                setDuplicatingTask(null);
                 setEditingTask(task);
+                setModalOpen(true);
+              }}
+              onDuplicate={(task) => {
+                setEditingTask(null);
+                setDuplicatingTask(task);
                 setModalOpen(true);
               }}
               onDelete={handleDeleteTask}
               onQuickStatusChange={handleQuickStatusChange}
+              onResetFilters={() => {
+                setSearchQuery('');
+                setStatusFilter('ALL');
+                setCategoryFilter('ALL');
+                setActivityFilter('ALL');
+                setDepartmentFilter('ALL');
+              }}
               onViewPhoto={(task) =>
                 setPreviewPhotoItem({
                   code: task.ticketCode,
@@ -485,88 +554,177 @@ export function App() {
                   title: task.title,
                   location: task.location,
                   statusLabel: task.status,
-                  photoUrl: task.completionPhoto || '',
+                  photoUrl: task.photoThumb || task.completionPhoto || '',
+                  photoId: task.photoId,
                 })
               }
             />
           </>
         )}
 
-        {activeTab === 'assets' && (
-          <AssetsView
-            assets={assets}
-            tasks={tasks}
-            onAddAsset={() => {
-              setEditingAsset(null);
-              setAssetModalOpen(true);
-            }}
-            onEditAsset={(asset) => {
-              setEditingAsset(asset);
-              setAssetModalOpen(true);
-            }}
-            onDeleteAsset={handleDeleteAsset}
-            onOpenImport={() => setAssetImportOpen(true)}
-            onExportAssets={handleExportAssetsExcel}
-            onViewPhoto={(item) => setPreviewPhotoItem(item)}
-          />
-        )}
+        <Suspense
+          fallback={
+            <div className="p-8 text-center text-xs text-ugm-blue font-semibold">
+              Memuat halaman...
+            </div>
+          }
+        >
+          {activeTab === 'assets' && (
+            <AssetsView
+              assets={assets}
+              tasks={tasks}
+              onAddAsset={() => {
+                setEditingAsset(null);
+                setAssetModalOpen(true);
+              }}
+              onEditAsset={(asset) => {
+                setEditingAsset(asset);
+                setAssetModalOpen(true);
+              }}
+              onDeleteAsset={handleDeleteAsset}
+              onOpenImport={() => setAssetImportOpen(true)}
+              onExportAssets={handleExportAssetsExcel}
+              onViewPhoto={(item) => setPreviewPhotoItem(item)}
+            />
+          )}
 
-        {activeTab === 'dashboard' && (
-          <DashboardSummary
-            tasks={tasks}
-            onQuickFilterStatus={(st) => {
-              setStatusFilter(st);
-              setActiveTab('logbook');
-            }}
-            onQuickFilterDepartment={(dept) => {
-              setDepartmentFilter(dept);
-              setActiveTab('logbook');
-            }}
-          />
-        )}
+          {activeTab === 'dashboard' && (
+            <DashboardSummary
+              tasks={tasks}
+              onQuickFilterStatus={(st) => {
+                setStatusFilter(st);
+                setActiveTab('logbook');
+              }}
+              onQuickFilterDepartment={(dept) => {
+                setDepartmentFilter(dept);
+                setActiveTab('logbook');
+              }}
+            />
+          )}
 
-        {activeTab === 'reference' && <ReferenceView />}
+          {activeTab === 'reference' && <ReferenceView />}
+        </Suspense>
       </main>
 
-      <TaskFormModal
-        isOpen={modalOpen}
-        editingTask={editingTask}
-        existingCountForMonth={tasks.length}
-        defaultMonthKey={monthKey}
-        userEmail={user.email || ''}
-        assets={assets}
-        onClose={() => {
-          setModalOpen(false);
-          setEditingTask(null);
-        }}
-        onSubmit={handleSaveTask}
-      />
+      <Suspense fallback={null}>
+        {modalOpen && (
+          <TaskFormModal
+            isOpen={modalOpen}
+            editingTask={editingTask}
+            duplicatingTask={duplicatingTask}
+            existingTasks={tasks}
+            defaultMonthKey={monthKey}
+            userEmail={user.email || ''}
+            assets={assets}
+            onClose={() => {
+              setModalOpen(false);
+              setEditingTask(null);
+              setDuplicatingTask(null);
+            }}
+            onSubmit={handleSaveTask}
+          />
+        )}
 
-      <AssetFormModal
-        isOpen={assetModalOpen}
-        editingAsset={editingAsset}
-        existingCount={assets.length}
-        userEmail={user.email || ''}
-        onClose={() => {
-          setAssetModalOpen(false);
-          setEditingAsset(null);
-        }}
-        onSubmit={handleSaveAsset}
-      />
+        {assetModalOpen && (
+          <AssetFormModal
+            isOpen={assetModalOpen}
+            editingAsset={editingAsset}
+            existingCount={assets.length}
+            userEmail={user.email || ''}
+            onClose={() => {
+              setAssetModalOpen(false);
+              setEditingAsset(null);
+            }}
+            onSubmit={handleSaveAsset}
+          />
+        )}
 
-      <AssetImportModal
-        isOpen={assetImportOpen}
-        existingCount={assets.length}
-        existingAssetCodes={assets.map((a) => a.assetCode)}
-        userEmail={user.email || ''}
-        onClose={() => setAssetImportOpen(false)}
-        onImportBatch={handleImportAssetsBatch}
-      />
+        {assetImportOpen && (
+          <AssetImportModal
+            isOpen={assetImportOpen}
+            existingCount={assets.length}
+            existingAssetCodes={assets.map((a) => a.assetCode)}
+            userEmail={user.email || ''}
+            onClose={() => setAssetImportOpen(false)}
+            onImportBatch={handleImportAssetsBatch}
+          />
+        )}
+      </Suspense>
 
       <PhotoPreviewModal
         item={previewPhotoItem}
         onClose={() => setPreviewPhotoItem(null)}
       />
+
+      {/* Confirm Delete Modal */}
+      {confirmDialog && (
+        <div
+          className="fixed inset-0 z-50 bg-black/55 flex items-end sm:items-center justify-center p-0 sm:p-4"
+          onClick={() => !confirmLoading && setConfirmDialog(null)}
+        >
+          <div
+            className="w-full max-w-md bg-white rounded-t-2xl sm:rounded-xl border border-black/15 shadow-xl p-5 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 className="text-base font-bold text-black">
+              {confirmDialog.title}
+            </h3>
+            <p className="text-xs text-black/75 leading-relaxed">
+              {confirmDialog.message}
+            </p>
+            <div className="grid grid-cols-2 sm:flex sm:justify-end gap-2">
+              <button
+                type="button"
+                disabled={confirmLoading}
+                onClick={() => setConfirmDialog(null)}
+                className="px-4 py-2.5 sm:py-2 rounded-lg border border-black/20 text-xs font-semibold text-black hover:bg-black/5 cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={confirmLoading}
+                onClick={async () => {
+                  setConfirmLoading(true);
+                  try {
+                    await confirmDialog.onConfirm();
+                    setConfirmDialog(null);
+                  } finally {
+                    setConfirmLoading(false);
+                  }
+                }}
+                className="px-4 py-2.5 sm:py-2 rounded-lg bg-red-600 hover:bg-red-700 disabled:opacity-60 text-white text-xs font-semibold cursor-pointer"
+              >
+                {confirmLoading ? 'Menghapus...' : 'Ya, Hapus'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Toast Notification */}
+      {toast && (
+        <div
+          role="status"
+          className={`fixed bottom-20 sm:bottom-6 right-4 left-4 sm:left-auto sm:max-w-sm z-50 flex items-center justify-between gap-3 px-4 py-3 rounded-xl shadow-lg border text-xs font-semibold ${
+            toast.type === 'error'
+              ? 'bg-red-600 text-white border-red-700'
+              : 'bg-ugm-blue text-white border-ugm-gold'
+          }`}
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <CheckCircle2 className="w-4 h-4 text-ugm-gold shrink-0" />
+            <span className="truncate">{toast.message}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setToast(null)}
+            className="p-1 rounded hover:bg-white/15 cursor-pointer shrink-0"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
 
       {/* Mobile Bottom Navigation Bar */}
       <nav

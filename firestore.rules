@@ -30,9 +30,12 @@ service cloud.firestore {
     //   - resolutionNotes: string (required, 0..5000 chars) - Resolution summary
     //   - rootCause: string (required, 0..1000 chars) - Root cause analysis notes
     //   - assetTag: string (required, 0..200 chars) - Hardware/AV asset identifier
+    //   - assetId: string (optional, 0..120 chars) - Linked asset document ID
     //   - vendorNotes: string (required, 0..1000 chars) - Vendor or escalation notes
-    //   - completionPhoto: string (optional, <= 400000 chars, "" or data:image/(jpeg|jpg|png|webp);base64,...) - Compressed completion photo data URL
+    //   - completionPhoto: string (optional, <= 400000 chars, "" or data:image/(jpeg|jpg|png|webp);base64,...) - Legacy inline compressed photo data URL
     //   - completionPhotoName: string (optional, 0..200 chars) - Original uploaded photo filename
+    //   - photoId: string (optional, 0..120 chars) - Lazy-loaded media document ID in it_media
+    //   - photoThumb: string (optional, <= 35000 chars, "" or data:image/(jpeg|jpg|png|webp);base64,...) - Lightweight thumbnail data URL
     //   - createdByEmail: string (required, immutable, == request.auth.token.email on create) - Creator email
     //   - createdAt: timestamp (required, immutable, == request.time on create) - Server creation timestamp
     //   - updatedAt: timestamp (required, == request.time on create and update) - Server update timestamp
@@ -52,11 +55,21 @@ service cloud.firestore {
     //   - purchaseDate: string (required, 0..40 chars) - Purchase date/year string
     //   - warrantyEnd: string (required, 0..40 chars) - Warranty end date string
     //   - specsNotes: string (required, 0..2000 chars) - Technical specs and notes
-    //   - assetPhoto: string (optional, <= 400000 chars, "" or data:image/(jpeg|jpg|png|webp);base64,...) - Compressed asset photo data URL
+    //   - assetPhoto: string (optional, <= 400000 chars, "" or data:image/(jpeg|jpg|png|webp);base64,...) - Legacy inline compressed photo data URL
     //   - assetPhotoName: string (optional, 0..200 chars) - Original uploaded asset photo filename
+    //   - photoId: string (optional, 0..120 chars) - Lazy-loaded media document ID in it_media
+    //   - photoThumb: string (optional, <= 35000 chars, "" or data:image/(jpeg|jpg|png|webp);base64,...) - Lightweight thumbnail data URL
     //   - createdByEmail: string (required, immutable, == request.auth.token.email on create) - Creator email
     //   - createdAt: timestamp (required, immutable, == request.time on create) - Server creation timestamp
     //   - updatedAt: timestamp (required, == request.time on create and update) - Server update timestamp
+    //
+    // Collection: it_media
+    // Document ID: client-generated mediaId (e.g. task_<ts>_<rand> or asset_<ts>_<rand>)
+    // Fields:
+    //   - ownerType: string (required, enum) - task | asset
+    //   - dataUrl: string (required, 1..400000 chars, matches data:image/(jpeg|jpg|png|webp);base64,...) - Full compressed image data URL
+    //   - createdByEmail: string (required, == request.auth.token.email) - Creator email
+    //   - updatedAt: timestamp (required, == request.time) - Server timestamp
     //
     // ===============================================================
 
@@ -163,9 +176,12 @@ service cloud.firestore {
         'resolutionNotes',
         'rootCause',
         'assetTag',
+        'assetId',
         'vendorNotes',
         'completionPhoto',
         'completionPhotoName',
+        'photoId',
+        'photoThumb',
         'createdByEmail',
         'createdAt',
         'updatedAt'
@@ -192,9 +208,12 @@ service cloud.firestore {
         'resolutionNotes',
         'rootCause',
         'assetTag',
+        'assetId',
         'vendorNotes',
         'completionPhoto',
         'completionPhotoName',
+        'photoId',
+        'photoThumb',
         'updatedAt'
       ];
     }
@@ -228,18 +247,19 @@ service cloud.firestore {
       return val is string && val in ['Open', 'In Progress', 'Pending', 'Resolved', 'Closed'];
     }
 
-    function isValidOptionalPhotoDataUrl(data, field) {
+    function isValidOptionalPhotoDataUrl(data, field, maxLen) {
       return !(field in data) ||
              (data[field] is string &&
-              data[field].size() <= 400000 &&
+              data[field].size() <= maxLen &&
               (data[field] == '' ||
                data[field].matches("^data:image/(jpeg|jpg|png|webp);base64,.*$")));
     }
 
-    function isValidOptionalPhotoName(data, field) {
+    function isValidOptionalString(data, field, minLen, maxLen) {
       return !(field in data) ||
              (data[field] is string &&
-              data[field].size() <= 200);
+              data[field].size() >= minLen &&
+              data[field].size() <= maxLen);
     }
 
     // Full-document validator called on BOTH create and update
@@ -267,9 +287,12 @@ service cloud.firestore {
              isValidString(data.resolutionNotes, 0, 5000) &&
              isValidString(data.rootCause, 0, 1000) &&
              isValidString(data.assetTag, 0, 200) &&
+             isValidOptionalString(data, 'assetId', 0, 120) &&
              isValidString(data.vendorNotes, 0, 1000) &&
-             isValidOptionalPhotoDataUrl(data, 'completionPhoto') &&
-             isValidOptionalPhotoName(data, 'completionPhotoName') &&
+             isValidOptionalPhotoDataUrl(data, 'completionPhoto', 400000) &&
+             isValidOptionalString(data, 'completionPhotoName', 0, 200) &&
+             isValidOptionalString(data, 'photoId', 0, 120) &&
+             isValidOptionalPhotoDataUrl(data, 'photoThumb', 35000) &&
              data.createdByEmail is string &&
              data.createdByEmail.size() >= 3 &&
              data.createdByEmail.size() <= 320 &&
@@ -313,6 +336,8 @@ service cloud.firestore {
         'specsNotes',
         'assetPhoto',
         'assetPhotoName',
+        'photoId',
+        'photoThumb',
         'createdByEmail',
         'createdAt',
         'updatedAt'
@@ -335,6 +360,8 @@ service cloud.firestore {
         'specsNotes',
         'assetPhoto',
         'assetPhotoName',
+        'photoId',
+        'photoThumb',
         'updatedAt'
       ];
     }
@@ -376,13 +403,35 @@ service cloud.firestore {
              isValidString(data.purchaseDate, 0, 40) &&
              isValidString(data.warrantyEnd, 0, 40) &&
              isValidString(data.specsNotes, 0, 2000) &&
-             isValidOptionalPhotoDataUrl(data, 'assetPhoto') &&
-             isValidOptionalPhotoName(data, 'assetPhotoName') &&
+             isValidOptionalPhotoDataUrl(data, 'assetPhoto', 400000) &&
+             isValidOptionalString(data, 'assetPhotoName', 0, 200) &&
+             isValidOptionalString(data, 'photoId', 0, 120) &&
+             isValidOptionalPhotoDataUrl(data, 'photoThumb', 35000) &&
              data.createdByEmail is string &&
              data.createdByEmail.size() >= 3 &&
              data.createdByEmail.size() <= 320 &&
              data.createdAt is timestamp &&
              data.updatedAt is timestamp;
+    }
+
+    function mediaFields() {
+      return ['ownerType', 'dataUrl', 'createdByEmail', 'updatedAt'];
+    }
+
+    // Full-document validator called on BOTH create and update for it_media
+    function isValidMedia(data) {
+      return hasOnlyAllowedFields(mediaFields()) &&
+             hasRequiredFields(mediaFields()) &&
+             data.ownerType is string &&
+             data.ownerType in ['task', 'asset'] &&
+             data.dataUrl is string &&
+             data.dataUrl.size() >= 1 &&
+             data.dataUrl.size() <= 400000 &&
+             data.dataUrl.matches("^data:image/(jpeg|jpg|png|webp);base64,.*$") &&
+             data.createdByEmail is string &&
+             data.createdByEmail == request.auth.token.email &&
+             data.updatedAt is timestamp &&
+             data.updatedAt == request.time;
     }
 
     // ===============================================================
@@ -437,6 +486,14 @@ service cloud.firestore {
 
       // Delete: sole admin only
       allow delete: if isAdmin();
+    }
+
+    match /it_media/{mediaId} {
+      // Single-admin read & delete access for lazy-loaded full-resolution images
+      allow read, delete: if isAdmin();
+
+      // Create & update: sole admin only, strict schema & size validation
+      allow create, update: if isAdmin() && isValidMedia(request.resource.data);
     }
 
     // Default deny everything else

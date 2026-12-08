@@ -29,6 +29,8 @@ export interface ITAsset {
   specsNotes: string;
   assetPhoto?: string;
   assetPhotoName?: string;
+  photoId?: string;
+  photoThumb?: string;
   createdByEmail: string;
   createdAt?: number;
   updatedAt?: number;

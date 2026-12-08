@@ -42,9 +42,12 @@ export interface ITTask {
   resolutionNotes: string;
   rootCause: string;
   assetTag: string;
+  assetId?: string;
   vendorNotes: string;
   completionPhoto?: string;
   completionPhotoName?: string;
+  photoId?: string;
+  photoThumb?: string;
   createdByEmail: string;
   createdAt?: number;
   updatedAt?: number;

@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="96" fill="#004266"/>
+  <rect x="0" y="424" width="512" height="32" fill="#FFD100"/>
+  <text x="256" y="250" text-anchor="middle" font-family="Georgia, serif" font-weight="bold" font-size="140" fill="#FFD100">IT</text>
+  <text x="256" y="352" text-anchor="middle" font-family="Arial, sans-serif" font-weight="bold" font-size="60" fill="#FFFFFF" letter-spacing="4">MBA UGM</text>
+</svg>

@@ -9,6 +9,7 @@ import {
 } from '../constants/itReference';
 import type { ITAsset, ITAssetInput } from '../types/asset';
 import { compressImageToDataUrl } from '../utils/imageCompress';
+import { createMediaId, deleteMedia, saveMedia } from '../services/mediaService';
 
 interface AssetFormModalProps {
   isOpen: boolean;
@@ -35,6 +36,8 @@ export function AssetFormModal({
   const [photoLoading, setPhotoLoading] = useState(false);
   const [photoError, setPhotoError] = useState<string | null>(null);
   const [photoSizeKb, setPhotoSizeKb] = useState<number | null>(null);
+  const [pendingFullPhoto, setPendingFullPhoto] = useState<string | null>(null);
+  const [removedPhoto, setRemovedPhoto] = useState(false);
 
   const [form, setForm] = useState<ITAssetInput>({
     assetCode: '',
@@ -51,6 +54,8 @@ export function AssetFormModal({
     specsNotes: '',
     assetPhoto: '',
     assetPhotoName: '',
+    photoId: '',
+    photoThumb: '',
     createdByEmail: userEmail,
   });
 
@@ -58,6 +63,8 @@ export function AssetFormModal({
     if (!isOpen) return;
     setPhotoError(null);
     setPhotoSizeKb(null);
+    setPendingFullPhoto(null);
+    setRemovedPhoto(false);
 
     if (editingAsset) {
       setForm({
@@ -75,6 +82,8 @@ export function AssetFormModal({
         specsNotes: editingAsset.specsNotes,
         assetPhoto: editingAsset.assetPhoto || '',
         assetPhotoName: editingAsset.assetPhotoName || '',
+        photoId: editingAsset.photoId || '',
+        photoThumb: editingAsset.photoThumb || '',
         createdByEmail: editingAsset.createdByEmail || userEmail,
       });
     } else {
@@ -93,6 +102,8 @@ export function AssetFormModal({
         specsNotes: '',
         assetPhoto: '',
         assetPhotoName: '',
+        photoId: '',
+        photoThumb: '',
         createdByEmail: userEmail,
       });
     }
@@ -110,10 +121,14 @@ export function AssetFormModal({
     setPhotoLoading(true);
     setPhotoError(null);
     try {
-      const { dataUrl, sizeBytes } = await compressImageToDataUrl(file);
+      const { dataUrl, thumbDataUrl, sizeBytes } =
+        await compressImageToDataUrl(file);
+      setPendingFullPhoto(dataUrl);
+      setRemovedPhoto(false);
       setForm((prev) => ({
         ...prev,
-        assetPhoto: dataUrl,
+        photoThumb: thumbDataUrl,
+        assetPhoto: '',
         assetPhotoName: file.name,
       }));
       setPhotoSizeKb(Math.max(1, Math.round(sizeBytes / 1024)));
@@ -131,9 +146,19 @@ export function AssetFormModal({
     if (!form.assetCode.trim() || !form.deviceName.trim()) return;
     setSaving(true);
     try {
+      let nextPhotoId = form.photoId || '';
+      if (pendingFullPhoto) {
+        nextPhotoId = nextPhotoId || createMediaId('asset');
+        await saveMedia(nextPhotoId, 'asset', pendingFullPhoto, userEmail);
+      } else if (removedPhoto && editingAsset?.photoId) {
+        await deleteMedia(editingAsset.photoId);
+        nextPhotoId = '';
+      }
+
       await onSubmit(
         {
           ...form,
+          photoId: nextPhotoId,
           createdByEmail: userEmail,
         },
         editingAsset?.id
@@ -449,20 +474,23 @@ export function AssetFormModal({
               </p>
             )}
 
-            {form.assetPhoto && (
+            {(pendingFullPhoto || form.photoThumb || form.assetPhoto) && (
               <div className="relative rounded-lg overflow-hidden border border-black/15 bg-black/5">
                 <img
-                  src={form.assetPhoto}
+                  src={pendingFullPhoto || form.photoThumb || form.assetPhoto}
                   alt="Preview foto aset"
                   className="w-full max-h-48 object-cover"
                 />
                 <button
                   type="button"
                   onClick={() => {
+                    setPendingFullPhoto(null);
+                    setRemovedPhoto(true);
                     setForm((prev) => ({
                       ...prev,
                       assetPhoto: '',
                       assetPhotoName: '',
+                      photoThumb: '',
                     }));
                     setPhotoSizeKb(null);
                   }}

@@ -1,5 +1,6 @@
 import ExcelJS from 'exceljs';
 import type { ITTask } from '../types/task';
+import { getMediaDataUrl } from '../services/mediaService';
 import {
   ACTIVITY_TYPES,
   DEPARTMENT_GROUPS,
@@ -392,7 +393,9 @@ export async function exportMonthlyReportToExcel(
       t.resolutionNotes,
       t.rootCause,
       assetAndVendor,
-      t.completionPhoto ? 'Terlampir (Sheet Lampiran Foto)' : '-',
+      t.photoId || t.photoThumb || t.completionPhoto
+        ? 'Terlampir (Sheet Lampiran Foto)'
+        : '-',
     ];
 
     vals.forEach((v, ci) => {
@@ -509,7 +512,9 @@ export async function exportMonthlyReportToExcel(
   // =========================================================
   // SHEET 4: LAMPIRAN FOTO TUGAS
   // =========================================================
-  const photoTasks = sortedForReport.filter((t) => Boolean(t.completionPhoto));
+  const photoTasks = sortedForReport.filter((t) =>
+    Boolean(t.photoId || t.completionPhoto || t.photoThumb)
+  );
   const photoSheet = workbook.addWorksheet('Lampiran Foto Tugas');
   photoSheet.mergeCells('A1:F1');
   const phTitle = photoSheet.getCell('A1');
@@ -547,6 +552,16 @@ export async function exportMonthlyReportToExcel(
     photoSheet.getCell('A4').value =
       'Belum ada foto bukti penyelesaian yang dilampirkan pada periode ini.';
   } else {
+    const resolvedPhotos = await Promise.all(
+      photoTasks.map(async (t) => {
+        if (t.photoId) {
+          const full = await getMediaDataUrl(t.photoId).catch(() => '');
+          if (full) return full;
+        }
+        return t.completionPhoto || t.photoThumb || '';
+      })
+    );
+
     photoTasks.forEach((t, idx) => {
       const rowNum = 4 + idx;
       const r = photoSheet.getRow(rowNum);
@@ -566,7 +581,7 @@ export async function exportMonthlyReportToExcel(
         applyThinBorders(c);
       });
 
-      const dataUrl = t.completionPhoto || '';
+      const dataUrl = resolvedPhotos[idx] || '';
       const match = dataUrl.match(/^data:image\/(jpeg|jpg|png|webp);base64,(.+)$/i);
       if (match) {
         const rawExt = match[1].toLowerCase();

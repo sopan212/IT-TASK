@@ -8,8 +8,10 @@ import {
   FileUp,
   HardDrive,
   History,
+  Loader2,
   MapPin,
   Plus,
+  RotateCcw,
   Search,
   Trash2,
   User,
@@ -22,6 +24,7 @@ import {
   OTHER_REQUESTER_UNITS,
   matchesDepartmentFilter,
 } from '../constants/itReference';
+import { fetchTasksByAsset } from '../services/taskService';
 import type { AssetCondition, ITAsset } from '../types/asset';
 import type { ITTask } from '../types/task';
 import type { PhotoPreviewItem } from './PhotoPreviewModal';
@@ -63,6 +66,21 @@ export function AssetsView({
   const [currentPage, setCurrentPage] = useState(1);
   const [exporting, setExporting] = useState(false);
   const [historyAsset, setHistoryAsset] = useState<ITAsset | null>(null);
+  const [historyTasks, setHistoryTasks] = useState<ITTask[]>([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
+
+  const hasActiveFilter =
+    Boolean(searchQuery.trim()) ||
+    categoryFilter !== 'ALL' ||
+    conditionFilter !== 'ALL' ||
+    departmentFilter !== 'ALL';
+
+  const resetFilters = () => {
+    setSearchQuery('');
+    setCategoryFilter('ALL');
+    setConditionFilter('ALL');
+    setDepartmentFilter('ALL');
+  };
 
   useEffect(() => {
     setCurrentPage(1);
@@ -111,12 +129,37 @@ export function AssetsView({
     const code = asset.assetCode.trim().toLowerCase();
     const sn = asset.serialNumber.trim().toLowerCase();
     return tasks.filter((t) => {
+      if (t.assetId && t.assetId === asset.id) return true;
       const tag = (t.assetTag || '').trim().toLowerCase();
       if (!tag) return false;
       return (
         (code && tag.includes(code)) || (sn && sn.length >= 4 && tag.includes(sn))
       );
     });
+  };
+
+  const openHistoryModal = async (asset: ITAsset) => {
+    setHistoryAsset(asset);
+    const localMatches = getLinkedTasks(asset);
+    setHistoryTasks(localMatches);
+    setHistoryLoading(true);
+    try {
+      const remoteMatches = await fetchTasksByAsset(asset.assetCode, asset.id);
+      const merged = new Map<string, ITTask>();
+      remoteMatches.forEach((t) => merged.set(t.id, t));
+      localMatches.forEach((t) => {
+        if (!merged.has(t.id)) merged.set(t.id, t);
+      });
+      const list = Array.from(merged.values()).sort((a, b) => {
+        if (a.taskDate !== b.taskDate) return b.taskDate.localeCompare(a.taskDate);
+        return b.startTime.localeCompare(a.startTime);
+      });
+      setHistoryTasks(list);
+    } catch {
+      // Keep local matches if offline/query fails
+    } finally {
+      setHistoryLoading(false);
+    }
   };
 
   const countOk = assets.filter((a) => a.condition === 'Baik').length;
@@ -289,10 +332,21 @@ export function AssetsView({
               </optgroup>
             </select>
           </div>
+
+          {hasActiveFilter && (
+            <button
+              type="button"
+              onClick={resetFilters}
+              className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-black/20 bg-white hover:bg-ugm-blue-soft text-xs font-semibold text-ugm-blue cursor-pointer shrink-0"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>Reset</span>
+            </button>
+          )}
         </div>
 
         {filteredAssets.length === 0 ? (
-          <div className="p-8 sm:p-12 text-center space-y-2">
+          <div className="p-8 sm:p-12 text-center space-y-2.5">
             <p className="text-sm font-semibold text-black">
               Belum ada data aset IT untuk filter ini.
             </p>
@@ -301,6 +355,16 @@ export function AssetsView({
               Google Form, atau klik <strong>+ Tambah Aset</strong> untuk input
               manual.
             </p>
+            {hasActiveFilter && (
+              <button
+                type="button"
+                onClick={resetFilters}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-ugm-blue-soft text-ugm-blue text-xs font-bold cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>Reset Semua Filter</span>
+              </button>
+            )}
           </div>
         ) : (
           <>
@@ -360,7 +424,7 @@ export function AssetsView({
                       )}
                     </div>
 
-                    {asset.assetPhoto && (
+                    {(asset.photoThumb || asset.assetPhoto) && (
                       <button
                         type="button"
                         onClick={() =>
@@ -370,13 +434,14 @@ export function AssetsView({
                             title: asset.deviceName,
                             location: asset.location,
                             statusLabel: asset.condition,
-                            photoUrl: asset.assetPhoto || '',
+                            photoUrl: asset.photoThumb || asset.assetPhoto || '',
+                            photoId: asset.photoId,
                           })
                         }
                         className="w-full relative rounded-lg overflow-hidden border border-black/15 cursor-pointer block"
                       >
                         <img
-                          src={asset.assetPhoto}
+                          src={asset.photoThumb || asset.assetPhoto}
                           alt={asset.deviceName}
                           className="w-full h-36 object-cover"
                         />
@@ -390,7 +455,7 @@ export function AssetsView({
                     <div className="pt-1 flex items-center justify-between gap-2">
                       <button
                         type="button"
-                        onClick={() => setHistoryAsset(asset)}
+                        onClick={() => openHistoryModal(asset)}
                         className="min-h-[38px] inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-black/5 hover:bg-ugm-blue-soft text-xs font-semibold text-ugm-blue cursor-pointer"
                       >
                         <History className="w-3.5 h-3.5" />
@@ -496,7 +561,7 @@ export function AssetsView({
                         </td>
 
                         <td className="py-3.5 px-4 whitespace-nowrap">
-                          {asset.assetPhoto ? (
+                          {(asset.photoThumb || asset.assetPhoto) ? (
                             <button
                               type="button"
                               onClick={() =>
@@ -506,13 +571,15 @@ export function AssetsView({
                                   title: asset.deviceName,
                                   location: asset.location,
                                   statusLabel: asset.condition,
-                                  photoUrl: asset.assetPhoto || '',
+                                  photoUrl:
+                                    asset.photoThumb || asset.assetPhoto || '',
+                                  photoId: asset.photoId,
                                 })
                               }
                               className="w-14 h-10 rounded-md overflow-hidden border border-black/20 hover:ring-2 hover:ring-ugm-blue cursor-pointer block"
                             >
                               <img
-                                src={asset.assetPhoto}
+                                src={asset.photoThumb || asset.assetPhoto}
                                 alt={asset.deviceName}
                                 className="w-full h-full object-cover"
                               />
@@ -525,7 +592,7 @@ export function AssetsView({
                         <td className="py-3.5 px-4 whitespace-nowrap">
                           <button
                             type="button"
-                            onClick={() => setHistoryAsset(asset)}
+                            onClick={() => openHistoryModal(asset)}
                             className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-black/5 hover:bg-ugm-blue-soft text-ugm-blue font-semibold text-[11px] cursor-pointer"
                           >
                             <History className="w-3.5 h-3.5" />
@@ -649,13 +716,19 @@ export function AssetsView({
             </div>
 
             <div className="p-4 overflow-y-auto space-y-2.5 text-xs">
-              {getLinkedTasks(historyAsset).length === 0 ? (
+              {historyLoading && (
+                <div className="flex items-center gap-2 text-ugm-blue text-[11px] font-semibold">
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  <span>Mengambil riwayat lintas seluruh bulan...</span>
+                </div>
+              )}
+              {!historyLoading && historyTasks.length === 0 ? (
                 <p className="text-black/65 py-6 text-center">
-                  Belum ada catatan tugas (periode aktif) yang menautkan kode
-                  aset <strong>{historyAsset.assetCode}</strong>.
+                  Belum ada catatan tugas yang menautkan kode aset{' '}
+                  <strong>{historyAsset.assetCode}</strong>.
                 </p>
               ) : (
-                getLinkedTasks(historyAsset).map((t) => (
+                historyTasks.map((t) => (
                   <div
                     key={t.id}
                     className="border border-black/12 rounded-lg p-3 bg-[#FAFBFD] space-y-1"

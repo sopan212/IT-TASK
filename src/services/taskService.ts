@@ -3,6 +3,7 @@ import {
   collection,
   deleteDoc,
   doc,
+  getDocs,
   onSnapshot,
   orderBy,
   query,
@@ -12,6 +13,7 @@ import {
   where,
 } from 'firebase/firestore';
 import { db } from '../lib/firebase';
+import { deleteMedia } from './mediaService';
 import type { ITTask, ITTaskInput, TaskStatus } from '../types/task';
 
 const TASKS_COLLECTION = 'it_tasks';
@@ -43,6 +45,7 @@ function mapDocToTask(id: string, data: Record<string, unknown>): ITTask {
     resolutionNotes: String(data.resolutionNotes ?? ''),
     rootCause: String(data.rootCause ?? ''),
     assetTag: String(data.assetTag ?? ''),
+    assetId: typeof data.assetId === 'string' ? data.assetId : '',
     vendorNotes: String(data.vendorNotes ?? ''),
     completionPhoto:
       typeof data.completionPhoto === 'string' ? data.completionPhoto : '',
@@ -50,6 +53,8 @@ function mapDocToTask(id: string, data: Record<string, unknown>): ITTask {
       typeof data.completionPhotoName === 'string'
         ? data.completionPhotoName
         : '',
+    photoId: typeof data.photoId === 'string' ? data.photoId : '',
+    photoThumb: typeof data.photoThumb === 'string' ? data.photoThumb : '',
     createdByEmail: String(data.createdByEmail ?? ''),
     createdAt: toMillis(data.createdAt),
     updatedAt: toMillis(data.updatedAt),
@@ -120,6 +125,39 @@ export async function updateTaskStatus(
   });
 }
 
-export async function deleteTask(id: string): Promise<void> {
+export async function deleteTask(id: string, photoId?: string): Promise<void> {
   await deleteDoc(doc(db, TASKS_COLLECTION, id));
+  if (photoId) {
+    await deleteMedia(photoId);
+  }
+}
+
+export async function fetchTasksByAsset(
+  assetCode: string,
+  assetId?: string
+): Promise<ITTask[]> {
+  const tasksRef = collection(db, TASKS_COLLECTION);
+  const queries = [];
+  if (assetCode.trim()) {
+    queries.push(getDocs(query(tasksRef, where('assetTag', '==', assetCode.trim()))));
+  }
+  if (assetId) {
+    queries.push(getDocs(query(tasksRef, where('assetId', '==', assetId))));
+  }
+  if (queries.length === 0) return [];
+
+  const snapshots = await Promise.all(queries);
+  const byId = new Map<string, ITTask>();
+  for (const snap of snapshots) {
+    snap.docs.forEach((d) => {
+      if (!byId.has(d.id)) {
+        byId.set(d.id, mapDocToTask(d.id, d.data() as Record<string, unknown>));
+      }
+    });
+  }
+
+  return Array.from(byId.values()).sort((a, b) => {
+    if (a.taskDate !== b.taskDate) return b.taskDate.localeCompare(a.taskDate);
+    return b.startTime.localeCompare(a.startTime);
+  });
 }

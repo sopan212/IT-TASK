@@ -4,8 +4,10 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
+  Copy,
   Edit2,
   MapPin,
+  RotateCcw,
   Search,
   Trash2,
   User,
@@ -34,9 +36,11 @@ interface TaskTableProps {
   departmentFilter: string;
   onDepartmentFilterChange: (v: string) => void;
   onEdit: (task: ITTask) => void;
+  onDuplicate: (task: ITTask) => void;
   onDelete: (task: ITTask) => void;
   onQuickStatusChange: (id: string, status: TaskStatus) => void;
   onViewPhoto: (task: ITTask) => void;
+  onResetFilters: () => void;
 }
 
 const PRIORITY_STYLE: Record<TaskPriority, string> = {
@@ -68,12 +72,21 @@ export function TaskTable({
   departmentFilter,
   onDepartmentFilterChange,
   onEdit,
+  onDuplicate,
   onDelete,
   onQuickStatusChange,
   onViewPhoto,
+  onResetFilters,
 }: TaskTableProps) {
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState<number>(10); // 0 means show all
+
+  const hasActiveFilter =
+    Boolean(searchQuery.trim()) ||
+    statusFilter !== 'ALL' ||
+    categoryFilter !== 'ALL' ||
+    activityFilter !== 'ALL' ||
+    departmentFilter !== 'ALL';
 
   useEffect(() => {
     setCurrentPage(1);
@@ -184,11 +197,22 @@ export function TaskTable({
             </optgroup>
           </select>
         </div>
+
+        {hasActiveFilter && (
+          <button
+            type="button"
+            onClick={onResetFilters}
+            className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-black/20 bg-white hover:bg-ugm-blue-soft text-xs font-semibold text-ugm-blue cursor-pointer shrink-0"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            <span>Reset</span>
+          </button>
+        )}
       </div>
 
       {/* Empty State */}
       {tasks.length === 0 ? (
-        <div className="p-8 sm:p-12 text-center space-y-2">
+        <div className="p-8 sm:p-12 text-center space-y-2.5">
           <p className="text-sm font-semibold text-black">
             Belum ada catatan tugas untuk filter / periode ini.
           </p>
@@ -196,6 +220,16 @@ export function TaskTable({
             Ketuk tombol <strong>+ Catat</strong> untuk mencatat pekerjaan IT
             Support harian Anda.
           </p>
+          {hasActiveFilter && (
+            <button
+              type="button"
+              onClick={onResetFilters}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-ugm-blue-soft text-ugm-blue text-xs font-bold cursor-pointer"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>Reset Semua Filter</span>
+            </button>
+          )}
         </div>
       ) : (
         <>
@@ -266,14 +300,14 @@ export function TaskTable({
                     </p>
                   )}
 
-                  {task.completionPhoto && (
+                  {(task.photoThumb || task.completionPhoto) && (
                     <button
                       type="button"
                       onClick={() => onViewPhoto(task)}
                       className="w-full relative rounded-lg overflow-hidden border border-black/15 cursor-pointer group block"
                     >
                       <img
-                        src={task.completionPhoto}
+                        src={task.photoThumb || task.completionPhoto}
                         alt={`Foto ${task.ticketCode}`}
                         className="w-full h-36 object-cover"
                       />
@@ -302,7 +336,15 @@ export function TaskTable({
                       ))}
                     </select>
 
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => onDuplicate(task)}
+                        className="min-h-[38px] min-w-[38px] p-2 rounded-lg border border-black/15 text-black/75 hover:bg-black/5 inline-flex items-center justify-center cursor-pointer"
+                        title="Duplikat tugas"
+                      >
+                        <Copy className="w-3.5 h-3.5" />
+                      </button>
                       <button
                         type="button"
                         onClick={() => onEdit(task)}
@@ -417,7 +459,7 @@ export function TaskTable({
                       </td>
 
                       <td className="py-3.5 px-4 whitespace-nowrap">
-                        {task.completionPhoto ? (
+                        {(task.photoThumb || task.completionPhoto) ? (
                           <button
                             type="button"
                             onClick={() => onViewPhoto(task)}
@@ -425,7 +467,7 @@ export function TaskTable({
                             title="Lihat foto bukti"
                           >
                             <img
-                              src={task.completionPhoto}
+                              src={task.photoThumb || task.completionPhoto}
                               alt={`Foto ${task.ticketCode}`}
                               className="w-full h-full object-cover"
                             />
@@ -456,6 +498,14 @@ export function TaskTable({
 
                       <td className="py-3.5 px-4 whitespace-nowrap text-right">
                         <div className="inline-flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => onDuplicate(task)}
+                            className="p-1.5 rounded-lg border border-black/15 text-black/75 hover:bg-black/5 transition-colors cursor-pointer"
+                            title="Duplikat log"
+                          >
+                            <Copy className="w-3.5 h-3.5" />
+                          </button>
                           <button
                             type="button"
                             onClick={() => onEdit(task)}

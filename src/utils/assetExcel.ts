@@ -1,10 +1,11 @@
-import ExcelJS from 'exceljs';
+import type ExcelJS from 'exceljs';
 import {
   ASSET_CATEGORIES,
   ASSET_CONDITIONS,
   DEPARTMENT_GROUPS,
   normalizeDepartmentGroup,
 } from '../constants/itReference';
+import { getMediaDataUrl } from '../services/mediaService';
 import type { AssetCategory, AssetCondition, ITAsset } from '../types/asset';
 
 export interface ParsedSpreadsheet {
@@ -207,6 +208,7 @@ export async function parseAssetSpreadsheet(
   }
 
   if (lower.endsWith('.xlsx')) {
+    const { default: ExcelJS } = await import('exceljs');
     const buffer = await file.arrayBuffer();
     const workbook = new ExcelJS.Workbook();
     await workbook.xlsx.load(buffer);
@@ -422,6 +424,7 @@ export async function exportAssetsToExcel(
   staffName: string,
   staffEmail: string
 ): Promise<void> {
+  const { default: ExcelJS } = await import('exceljs');
   const workbook = new ExcelJS.Workbook();
   workbook.creator = staffName || 'IT Support MBA UGM Jakarta';
   workbook.created = new Date();
@@ -604,7 +607,7 @@ export async function exportAssetsToExcel(
       a.purchaseDate,
       a.warrantyEnd,
       a.specsNotes,
-      a.assetPhoto ? 'Terlampir' : '-',
+      a.photoId || a.photoThumb || a.assetPhoto ? 'Terlampir' : '-',
     ];
     vals.forEach((v, ci) => {
       const c = r.getCell(ci + 1);
@@ -639,8 +642,20 @@ export async function exportAssetsToExcel(
   ];
 
   // SHEET 3: LAMPIRAN FOTO ASET (jika ada)
-  const photoAssets = assets.filter((a) => Boolean(a.assetPhoto));
+  const photoAssets = assets.filter((a) =>
+    Boolean(a.photoId || a.assetPhoto || a.photoThumb)
+  );
   if (photoAssets.length > 0) {
+    const resolvedPhotos = await Promise.all(
+      photoAssets.map(async (a) => {
+        if (a.photoId) {
+          const full = await getMediaDataUrl(a.photoId).catch(() => '');
+          if (full) return full;
+        }
+        return a.assetPhoto || a.photoThumb || '';
+      })
+    );
+
     const photoSheet = workbook.addWorksheet('Lampiran Foto Aset');
     photoSheet.mergeCells('A1:E1');
     const pTitle = photoSheet.getCell('A1');
@@ -685,7 +700,7 @@ export async function exportAssetsToExcel(
         applyThinBorders(c);
       });
 
-      const match = (a.assetPhoto || '').match(
+      const match = (resolvedPhotos[idx] || '').match(
         /^data:image\/(jpeg|jpg|png|webp);base64,(.+)$/i
       );
       if (match) {
