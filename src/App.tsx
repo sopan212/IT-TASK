@@ -41,7 +41,11 @@ import type { ITTask, ITTaskInput, TaskStatus } from './types/task';
 import type { ITAsset, ITAssetInput } from './types/asset';
 import { matchesDepartmentFilter } from './constants/itReference';
 import { LoginView } from './components/LoginView';
-import { DashboardSummary } from './components/DashboardSummary';
+import {
+  DashboardDistributionPanels,
+  DashboardKpiRow,
+  DashboardSummary,
+} from './components/DashboardSummary';
 import { TaskTable } from './components/TaskTable';
 import {
   PhotoPreviewModal,
@@ -341,10 +345,217 @@ export function App() {
     );
   }
 
+  const sectionMeta: Record<ActiveTab, { title: string; subtitle: string }> = {
+    logbook: {
+      title: 'Dashboard & Log Pekerjaan',
+      subtitle: 'Pantau KPI harian, antrean tugas, dan dokumentasi IT Support',
+    },
+    assets: {
+      title: 'Inventaris Data Aset IT',
+      subtitle: 'Kelola perangkat kampus, riwayat perbaikan, dan impor Google Form',
+    },
+    dashboard: {
+      title: 'Ringkasan Analitik & KPI',
+      subtitle: 'Distribusi kategori teknis, aktivitas ITSM, dan beban departemen',
+    },
+    reference: {
+      title: 'Referensi IT & SOP Harian',
+      subtitle: 'Checklist inspeksi kelas, standar SLA, dan panduan identitas UGM',
+    },
+  };
+
   return (
-    <div className="min-h-screen bg-[#F6F8FA] text-black flex flex-col">
-      {/* Top Institutional Header */}
-      <header className="bg-ugm-blue text-white border-b-4 border-ugm-gold sticky top-0 z-30 shadow-xs">
+    <div className="min-h-screen bg-[#F6F8FA] text-black flex flex-col lg:pl-64">
+      {/* Widescreen Left Sidebar (>= lg) */}
+      <aside className="hidden lg:flex lg:w-64 lg:flex-col lg:fixed lg:inset-y-0 lg:left-0 bg-ugm-blue text-white border-r border-black/15 z-30">
+        <div className="px-5 py-5 border-b-4 border-ugm-gold">
+          <div className="flex items-center gap-2">
+            <span className="inline-block w-2.5 h-2.5 rounded-full bg-ugm-gold shrink-0" />
+            <span className="text-[11px] font-semibold uppercase tracking-widest text-ugm-gold">
+              MBA FEB UGM • Jakarta
+            </span>
+          </div>
+          <h1 className="text-lg font-bold tracking-tight text-white mt-1 leading-snug">
+            IT Support Logbook
+          </h1>
+          <p className="text-[11px] text-white/75 mt-0.5">
+            Workspace Operasional &amp; Aset
+          </p>
+        </div>
+
+        <div className="p-4 border-b border-white/10">
+          <button
+            type="button"
+            onClick={() => {
+              if (activeTab === 'assets') {
+                setEditingAsset(null);
+                setAssetModalOpen(true);
+              } else {
+                setEditingTask(null);
+                setDuplicatingTask(null);
+                setModalOpen(true);
+              }
+            }}
+            className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-ugm-gold hover:bg-ugm-gold-dark text-black font-bold text-xs transition-colors cursor-pointer shadow-xs"
+          >
+            <Plus className="w-4 h-4" />
+            <span>
+              {activeTab === 'assets' ? 'Tambah Data Aset' : 'Catat Tugas Baru'}
+            </span>
+          </button>
+        </div>
+
+        <nav className="flex-1 p-3 space-y-1 overflow-y-auto" aria-label="Menu Utama">
+          <button
+            type="button"
+            onClick={() => setActiveTab('logbook')}
+            className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
+              activeTab === 'logbook'
+                ? 'bg-white text-ugm-blue shadow-2xs'
+                : 'text-white/85 hover:bg-white/10'
+            }`}
+          >
+            <span className="inline-flex items-center gap-2.5">
+              <ListChecks className="w-4 h-4" />
+              <span>Dashboard &amp; Log</span>
+            </span>
+            <span
+              className={`px-2 py-0.5 rounded-full text-[10px] font-bold tabular-nums ${
+                activeTab === 'logbook'
+                  ? 'bg-ugm-blue-soft text-ugm-blue'
+                  : 'bg-white/15 text-white'
+              }`}
+            >
+              {filteredTasks.length}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('assets')}
+            className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
+              activeTab === 'assets'
+                ? 'bg-white text-ugm-blue shadow-2xs'
+                : 'text-white/85 hover:bg-white/10'
+            }`}
+          >
+            <span className="inline-flex items-center gap-2.5">
+              <HardDrive className="w-4 h-4" />
+              <span>Data Aset IT</span>
+            </span>
+            <span
+              className={`px-2 py-0.5 rounded-full text-[10px] font-bold tabular-nums ${
+                activeTab === 'assets'
+                  ? 'bg-ugm-blue-soft text-ugm-blue'
+                  : 'bg-white/15 text-white'
+              }`}
+            >
+              {assets.length}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('dashboard')}
+            className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
+              activeTab === 'dashboard'
+                ? 'bg-white text-ugm-blue shadow-2xs'
+                : 'text-white/85 hover:bg-white/10'
+            }`}
+          >
+            <span className="inline-flex items-center gap-2.5">
+              <LayoutDashboard className="w-4 h-4" />
+              <span>Analitik &amp; KPI</span>
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('reference')}
+            className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
+              activeTab === 'reference'
+                ? 'bg-white text-ugm-blue shadow-2xs'
+                : 'text-white/85 hover:bg-white/10'
+            }`}
+          >
+            <span className="inline-flex items-center gap-2.5">
+              <BookOpen className="w-4 h-4" />
+              <span>Referensi IT &amp; SOP</span>
+            </span>
+          </button>
+        </nav>
+
+        {/* Bottom Profile & Logout */}
+        <div className="p-4 border-t border-white/15 bg-ugm-blue-dark/70 space-y-3">
+          <div className="min-w-0">
+            <div className="text-xs font-semibold text-white truncate">
+              {user.displayName || 'IT Support'}
+            </div>
+            <div className="text-[11px] text-white/70 truncate">{user.email}</div>
+          </div>
+          <button
+            type="button"
+            onClick={handleLogout}
+            className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 rounded-lg border border-white/25 hover:bg-white/10 text-white text-xs font-semibold cursor-pointer"
+          >
+            <LogOut className="w-3.5 h-3.5" />
+            <span>Keluar Sesi</span>
+          </button>
+        </div>
+      </aside>
+
+      {/* Desktop Widescreen Top Utility Bar (>= lg) */}
+      <div className="hidden lg:flex items-center justify-between gap-4 bg-white border-b border-black/10 px-6 xl:px-8 py-3.5 sticky top-0 z-20">
+        <div>
+          <h2 className="text-lg font-bold text-ugm-blue leading-tight">
+            {sectionMeta[activeTab].title}
+          </h2>
+          <p className="text-xs text-black/65">
+            {sectionMeta[activeTab].subtitle}
+          </p>
+        </div>
+
+        <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 bg-[#F6F8FA] border border-black/12 rounded-lg px-3 py-1.5 text-xs">
+            <Calendar className="w-3.5 h-3.5 text-ugm-blue shrink-0" />
+            <span className="text-black/70 font-medium">Periode:</span>
+            <input
+              type="month"
+              value={monthKey === 'ALL' ? '' : monthKey}
+              onChange={(e) =>
+                setMonthKey(e.target.value || getCurrentMonthKey())
+              }
+              className="bg-white border border-black/15 text-black font-semibold px-2 py-1 rounded text-xs focus:outline-none focus:border-ugm-blue"
+            />
+            <button
+              type="button"
+              onClick={() =>
+                setMonthKey(monthKey === 'ALL' ? getCurrentMonthKey() : 'ALL')
+              }
+              className={`px-2.5 py-1 rounded text-xs font-semibold border cursor-pointer whitespace-nowrap ${
+                monthKey === 'ALL'
+                  ? 'bg-ugm-blue text-white border-ugm-blue'
+                  : 'bg-white border-black/20 text-black hover:bg-ugm-blue-soft'
+              }`}
+            >
+              {monthKey === 'ALL' ? 'Semua ✓' : 'Semua'}
+            </button>
+          </div>
+
+          <button
+            type="button"
+            onClick={handleExportExcel}
+            disabled={exporting || filteredTasks.length === 0}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-ugm-gold hover:bg-ugm-gold-dark disabled:opacity-50 disabled:cursor-not-allowed text-black font-bold text-xs transition-colors cursor-pointer shadow-2xs"
+          >
+            <FileSpreadsheet className="w-4 h-4" />
+            <span>{exporting ? 'Menyiapkan...' : 'Export Excel (.xlsx)'}</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Mobile & Tablet Institutional Header (< lg) */}
+      <header className="lg:hidden bg-ugm-blue text-white border-b-4 border-ugm-gold sticky top-0 z-30 shadow-xs">
         <div className="max-w-7xl mx-auto px-3.5 sm:px-6 py-3 flex items-center justify-between gap-2">
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
@@ -384,6 +595,7 @@ export function App() {
               type="button"
               onClick={() => {
                 setEditingTask(null);
+                setDuplicatingTask(null);
                 setModalOpen(true);
               }}
               className="hidden sm:inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-white text-ugm-blue hover:bg-ugm-blue-soft font-bold text-xs transition-colors cursor-pointer"
@@ -403,7 +615,7 @@ export function App() {
           </div>
         </div>
 
-        {/* Navigation & Period Bar */}
+        {/* Tablet Navigation & Mobile Period Bar */}
         <div className="bg-ugm-blue-dark/90 border-t border-white/10">
           <div className="max-w-7xl mx-auto px-3.5 sm:px-6 flex flex-wrap items-center justify-between gap-2 py-2">
             <nav className="hidden sm:flex items-center gap-1">
@@ -496,7 +708,7 @@ export function App() {
       </header>
 
       {/* Main Content */}
-      <main className="flex-1 max-w-7xl w-full mx-auto px-3.5 sm:px-6 pt-4 pb-24 sm:py-6 space-y-4 sm:space-y-5">
+      <main className="flex-1 max-w-[1680px] w-full mx-auto px-3.5 sm:px-6 lg:px-8 pt-4 pb-24 sm:py-6 space-y-4 sm:space-y-5">
         {dbError && (
           <div className="bg-red-50 border border-red-300 text-red-900 rounded-xl p-4 text-xs">
             {dbError}
@@ -505,60 +717,71 @@ export function App() {
 
         {activeTab === 'logbook' && (
           <>
-            <DashboardSummary
+            <DashboardKpiRow
               tasks={tasks}
-              compactOnMobile
               onQuickFilterStatus={(st) => {
                 setStatusFilter(st);
               }}
-              onQuickFilterDepartment={(dept) => {
-                setDepartmentFilter((prev) => (prev === dept ? 'ALL' : dept));
-              }}
             />
-            <TaskTable
-              tasks={filteredTasks}
-              periodKey={monthKey}
-              searchQuery={searchQuery}
-              onSearchChange={setSearchQuery}
-              statusFilter={statusFilter}
-              onStatusFilterChange={setStatusFilter}
-              categoryFilter={categoryFilter}
-              onCategoryFilterChange={setCategoryFilter}
-              activityFilter={activityFilter}
-              onActivityFilterChange={setActivityFilter}
-              departmentFilter={departmentFilter}
-              onDepartmentFilterChange={setDepartmentFilter}
-              onEdit={(task) => {
-                setDuplicatingTask(null);
-                setEditingTask(task);
-                setModalOpen(true);
-              }}
-              onDuplicate={(task) => {
-                setEditingTask(null);
-                setDuplicatingTask(task);
-                setModalOpen(true);
-              }}
-              onDelete={handleDeleteTask}
-              onQuickStatusChange={handleQuickStatusChange}
-              onResetFilters={() => {
-                setSearchQuery('');
-                setStatusFilter('ALL');
-                setCategoryFilter('ALL');
-                setActivityFilter('ALL');
-                setDepartmentFilter('ALL');
-              }}
-              onViewPhoto={(task) =>
-                setPreviewPhotoItem({
-                  code: task.ticketCode,
-                  dateOrMeta: task.taskDate,
-                  title: task.title,
-                  location: task.location,
-                  statusLabel: task.status,
-                  photoUrl: task.photoThumb || task.completionPhoto || '',
-                  photoId: task.photoId,
-                })
-              }
-            />
+
+            <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+              <div className="xl:col-span-9 min-w-0">
+                <TaskTable
+                  tasks={filteredTasks}
+                  periodKey={monthKey}
+                  searchQuery={searchQuery}
+                  onSearchChange={setSearchQuery}
+                  statusFilter={statusFilter}
+                  onStatusFilterChange={setStatusFilter}
+                  categoryFilter={categoryFilter}
+                  onCategoryFilterChange={setCategoryFilter}
+                  activityFilter={activityFilter}
+                  onActivityFilterChange={setActivityFilter}
+                  departmentFilter={departmentFilter}
+                  onDepartmentFilterChange={setDepartmentFilter}
+                  onEdit={(task) => {
+                    setDuplicatingTask(null);
+                    setEditingTask(task);
+                    setModalOpen(true);
+                  }}
+                  onDuplicate={(task) => {
+                    setEditingTask(null);
+                    setDuplicatingTask(task);
+                    setModalOpen(true);
+                  }}
+                  onDelete={handleDeleteTask}
+                  onQuickStatusChange={handleQuickStatusChange}
+                  onResetFilters={() => {
+                    setSearchQuery('');
+                    setStatusFilter('ALL');
+                    setCategoryFilter('ALL');
+                    setActivityFilter('ALL');
+                    setDepartmentFilter('ALL');
+                  }}
+                  onViewPhoto={(task) =>
+                    setPreviewPhotoItem({
+                      code: task.ticketCode,
+                      dateOrMeta: task.taskDate,
+                      title: task.title,
+                      location: task.location,
+                      statusLabel: task.status,
+                      photoUrl: task.photoThumb || task.completionPhoto || '',
+                      photoId: task.photoId,
+                    })
+                  }
+                />
+              </div>
+
+              <aside className="hidden sm:block xl:col-span-3">
+                <DashboardDistributionPanels
+                  tasks={tasks}
+                  verticalOnWidescreen
+                  onQuickFilterDepartment={(dept) => {
+                    setDepartmentFilter((prev) => (prev === dept ? 'ALL' : dept));
+                  }}
+                />
+              </aside>
+            </div>
           </>
         )}
 
