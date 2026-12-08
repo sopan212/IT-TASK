@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Camera, ImagePlus, Trash2, X } from 'lucide-react';
+import { Camera, ImagePlus, Loader2, Sparkles, Trash2, X } from 'lucide-react';
 import {
   ASSET_CATEGORIES,
   ASSET_CONDITIONS,
@@ -10,6 +10,7 @@ import {
 import type { ITAsset, ITAssetInput } from '../types/asset';
 import { compressImageToDataUrl } from '../utils/imageCompress';
 import { createMediaId, deleteMedia, saveMedia } from '../services/mediaService';
+import { scanAssetPhotoWithAI } from '../services/aiService';
 
 interface AssetFormModalProps {
   isOpen: boolean;
@@ -38,6 +39,8 @@ export function AssetFormModal({
   const [photoSizeKb, setPhotoSizeKb] = useState<number | null>(null);
   const [pendingFullPhoto, setPendingFullPhoto] = useState<string | null>(null);
   const [removedPhoto, setRemovedPhoto] = useState(false);
+  const [aiScanning, setAiScanning] = useState(false);
+  const [aiScanError, setAiScanError] = useState<string | null>(null);
 
   const [form, setForm] = useState<ITAssetInput>({
     assetCode: '',
@@ -65,6 +68,7 @@ export function AssetFormModal({
     setPhotoSizeKb(null);
     setPendingFullPhoto(null);
     setRemovedPhoto(false);
+    setAiScanError(null);
 
     if (editingAsset) {
       setForm({
@@ -138,6 +142,33 @@ export function AssetFormModal({
       );
     } finally {
       setPhotoLoading(false);
+    }
+  };
+
+  const handleAIScanPhoto = async () => {
+    const imgSource = pendingFullPhoto || form.assetPhoto || form.photoThumb;
+    if (!imgSource) return;
+    setAiScanning(true);
+    setAiScanError(null);
+    try {
+      const scanned = await scanAssetPhotoWithAI(imgSource);
+      setForm((prev) => ({
+        ...prev,
+        assetCode: scanned.assetCode || prev.assetCode,
+        serialNumber: scanned.serialNumber || prev.serialNumber,
+        deviceName: scanned.deviceName || prev.deviceName,
+        brandModel: scanned.brandModel || prev.brandModel,
+        category: scanned.category || prev.category,
+        specsNotes: scanned.specsNotes
+          ? [prev.specsNotes, scanned.specsNotes].filter(Boolean).join(' | ')
+          : prev.specsNotes,
+      }));
+    } catch (err) {
+      setAiScanError(
+        err instanceof Error ? err.message : 'Gagal membaca label dengan AI.'
+      );
+    } finally {
+      setAiScanning(false);
     }
   };
 
@@ -475,30 +506,56 @@ export function AssetFormModal({
             )}
 
             {(pendingFullPhoto || form.photoThumb || form.assetPhoto) && (
-              <div className="relative rounded-lg overflow-hidden border border-black/15 bg-black/5">
-                <img
-                  src={pendingFullPhoto || form.photoThumb || form.assetPhoto}
-                  alt="Preview foto aset"
-                  className="w-full max-h-48 object-cover"
-                />
+              <div className="space-y-2">
+                <div className="relative rounded-lg overflow-hidden border border-black/15 bg-black/5">
+                  <img
+                    src={pendingFullPhoto || form.photoThumb || form.assetPhoto}
+                    alt="Preview foto aset"
+                    className="w-full max-h-48 object-cover"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPendingFullPhoto(null);
+                      setRemovedPhoto(true);
+                      setForm((prev) => ({
+                        ...prev,
+                        assetPhoto: '',
+                        assetPhotoName: '',
+                        photoThumb: '',
+                      }));
+                      setPhotoSizeKb(null);
+                    }}
+                    className="absolute top-2 right-2 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-black/80 hover:bg-red-600 text-white text-[11px] font-semibold cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Hapus Foto</span>
+                  </button>
+                </div>
+
                 <button
                   type="button"
-                  onClick={() => {
-                    setPendingFullPhoto(null);
-                    setRemovedPhoto(true);
-                    setForm((prev) => ({
-                      ...prev,
-                      assetPhoto: '',
-                      assetPhotoName: '',
-                      photoThumb: '',
-                    }));
-                    setPhotoSizeKb(null);
-                  }}
-                  className="absolute top-2 right-2 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-black/80 hover:bg-red-600 text-white text-[11px] font-semibold cursor-pointer"
+                  onClick={handleAIScanPhoto}
+                  disabled={aiScanning}
+                  className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-ugm-gold-soft border border-ugm-gold-dark/50 hover:bg-ugm-gold text-black text-xs font-bold cursor-pointer"
                 >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  <span>Hapus Foto</span>
+                  {aiScanning ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Sparkles className="w-3.5 h-3.5 text-ugm-blue" />
+                  )}
+                  <span>
+                    {aiScanning
+                      ? 'Membaca Label / Serial Number...'
+                      : 'Baca Label / S/N dari Foto dengan AI'}
+                  </span>
                 </button>
+
+                {aiScanError && (
+                  <p className="text-[11px] text-red-800 bg-red-50 border border-red-200 rounded-md px-2.5 py-1.5">
+                    {aiScanError}
+                  </p>
+                )}
               </div>
             )}
           </div>

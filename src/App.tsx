@@ -15,6 +15,7 @@ import {
   ListChecks,
   LogOut,
   Plus,
+  Sparkles,
   X,
 } from 'lucide-react';
 import {
@@ -39,6 +40,7 @@ import {
 } from './services/assetService';
 import type { ITTask, ITTaskInput, TaskStatus } from './types/task';
 import type { ITAsset, ITAssetInput } from './types/asset';
+import type { MonthlyAISummary } from './services/aiService';
 import { matchesDepartmentFilter } from './constants/itReference';
 import { LoginView } from './components/LoginView';
 import {
@@ -51,6 +53,12 @@ import {
   PhotoPreviewModal,
   type PhotoPreviewItem,
 } from './components/PhotoPreviewModal';
+
+const AISummaryModal = lazy(() =>
+  import('./components/AISummaryModal').then((m) => ({
+    default: m.AISummaryModal,
+  }))
+);
 
 const TaskFormModal = lazy(() =>
   import('./components/TaskFormModal').then((m) => ({
@@ -109,6 +117,7 @@ export function App() {
   const [assetModalOpen, setAssetModalOpen] = useState(false);
   const [editingAsset, setEditingAsset] = useState<ITAsset | null>(null);
   const [assetImportOpen, setAssetImportOpen] = useState(false);
+  const [aiSummaryOpen, setAiSummaryOpen] = useState(false);
   const [previewPhotoItem, setPreviewPhotoItem] =
     useState<PhotoPreviewItem | null>(null);
   const [exporting, setExporting] = useState(false);
@@ -273,7 +282,7 @@ export function App() {
     showToast(`Status diperbarui ke ${status}.`);
   };
 
-  const handleExportExcel = async () => {
+  const handleExportExcel = async (aiSummary?: MonthlyAISummary | null) => {
     if (!user) return;
     setExporting(true);
     try {
@@ -282,9 +291,14 @@ export function App() {
         filteredTasks,
         monthKey,
         user.displayName || 'IT Support MBA UGM Jakarta',
-        user.email || ''
+        user.email || '',
+        aiSummary
       );
-      showToast('Laporan bulanan Excel berhasil diunduh.');
+      showToast(
+        aiSummary
+          ? 'Laporan bulanan Excel dengan Ringkasan AI berhasil diunduh.'
+          : 'Laporan bulanan Excel berhasil diunduh.'
+      );
     } finally {
       setExporting(false);
     }
@@ -544,7 +558,18 @@ export function App() {
 
           <button
             type="button"
-            onClick={handleExportExcel}
+            onClick={() => setAiSummaryOpen(true)}
+            disabled={filteredTasks.length === 0}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-ugm-blue/25 bg-white hover:bg-ugm-blue-soft disabled:opacity-50 disabled:cursor-not-allowed text-ugm-blue font-semibold text-xs transition-colors cursor-pointer shadow-2xs"
+            title="Buat ringkasan eksekutif bulanan dengan AI"
+          >
+            <Sparkles className="w-3.5 h-3.5" />
+            <span>Ringkasan AI</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => void handleExportExcel()}
             disabled={exporting || filteredTasks.length === 0}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-ugm-gold hover:bg-ugm-gold-dark disabled:opacity-50 disabled:cursor-not-allowed text-black font-bold text-xs transition-colors cursor-pointer shadow-2xs"
           >
@@ -579,7 +604,18 @@ export function App() {
 
             <button
               type="button"
-              onClick={handleExportExcel}
+              onClick={() => setAiSummaryOpen(true)}
+              disabled={filteredTasks.length === 0}
+              className="inline-flex items-center gap-1 px-2.5 py-2 rounded-lg bg-white/15 hover:bg-white/25 disabled:opacity-50 disabled:cursor-not-allowed text-white font-semibold text-xs transition-colors cursor-pointer"
+              title="Ringkasan Eksekutif AI"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-ugm-gold" />
+              <span className="hidden sm:inline">AI</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => void handleExportExcel()}
               disabled={exporting || filteredTasks.length === 0}
               className="inline-flex items-center gap-1.5 px-2.5 sm:px-3.5 py-2 rounded-lg bg-ugm-gold hover:bg-ugm-gold-dark disabled:opacity-50 disabled:cursor-not-allowed text-black font-bold text-xs transition-colors cursor-pointer"
               title="Export Excel (.xlsx)"
@@ -870,6 +906,20 @@ export function App() {
             userEmail={user.email || ''}
             onClose={() => setAssetImportOpen(false)}
             onImportBatch={handleImportAssetsBatch}
+          />
+        )}
+
+        {aiSummaryOpen && (
+          <AISummaryModal
+            isOpen={aiSummaryOpen}
+            tasks={filteredTasks}
+            assets={assets}
+            monthKey={monthKey}
+            onClose={() => setAiSummaryOpen(false)}
+            onExportWithSummary={async (summary) => {
+              await handleExportExcel(summary);
+              setAiSummaryOpen(false);
+            }}
           />
         )}
       </Suspense>

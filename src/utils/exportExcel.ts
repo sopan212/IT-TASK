@@ -1,5 +1,6 @@
 import ExcelJS from 'exceljs';
 import type { ITTask } from '../types/task';
+import type { MonthlyAISummary } from '../services/aiService';
 import { getMediaDataUrl } from '../services/mediaService';
 import {
   ACTIVITY_TYPES,
@@ -39,7 +40,8 @@ export async function exportMonthlyReportToExcel(
   tasks: ITTask[],
   monthKey: string,
   staffName: string,
-  staffEmail: string
+  staffEmail: string,
+  aiSummary?: MonthlyAISummary | null
 ): Promise<void> {
   const workbook = new ExcelJS.Workbook();
   workbook.creator = staffName || 'IT Support MBA UGM Jakarta';
@@ -293,6 +295,57 @@ export async function exportMonthlyReportToExcel(
       applyThinBorders(c);
     });
   });
+
+  if (aiSummary) {
+    let cursorRow = deptStartRow + activeDeptRows.length + 4;
+    summarySheet.getCell(`A${cursorRow}`).value =
+      'RINGKASAN EKSEKUTIF & REKOMENDASI (AI)';
+    summarySheet.getCell(`A${cursorRow}`).font = {
+      bold: true,
+      size: 11,
+      color: { argb: UGM_BLUE_HEX },
+    };
+    cursorRow += 1;
+
+    summarySheet.mergeCells(`A${cursorRow}:E${cursorRow}`);
+    const execCell = summarySheet.getCell(`A${cursorRow}`);
+    execCell.value = aiSummary.executiveSummary;
+    execCell.alignment = { vertical: 'top', wrapText: true };
+    execCell.fill = {
+      type: 'pattern',
+      pattern: 'solid',
+      fgColor: { argb: HEADER_LIGHT_BG },
+    };
+    applyThinBorders(execCell);
+    summarySheet.getRow(cursorRow).height = 70;
+    cursorRow += 2;
+
+    if (aiSummary.keyHighlights.length > 0) {
+      summarySheet.getCell(`A${cursorRow}`).value = 'Sorotan Utama:';
+      summarySheet.getCell(`A${cursorRow}`).font = { bold: true };
+      cursorRow += 1;
+      aiSummary.keyHighlights.forEach((h) => {
+        summarySheet.mergeCells(`A${cursorRow}:E${cursorRow}`);
+        summarySheet.getCell(`A${cursorRow}`).value = `• ${h}`;
+        summarySheet.getCell(`A${cursorRow}`).alignment = { wrapText: true };
+        cursorRow += 1;
+      });
+      cursorRow += 1;
+    }
+
+    if (aiSummary.recommendations.length > 0) {
+      summarySheet.getCell(`A${cursorRow}`).value =
+        'Rekomendasi Tindak Lanjut & Aset:';
+      summarySheet.getCell(`A${cursorRow}`).font = { bold: true };
+      cursorRow += 1;
+      aiSummary.recommendations.forEach((rec) => {
+        summarySheet.mergeCells(`A${cursorRow}:E${cursorRow}`);
+        summarySheet.getCell(`A${cursorRow}`).value = `• ${rec}`;
+        summarySheet.getCell(`A${cursorRow}`).alignment = { wrapText: true };
+        cursorRow += 1;
+      });
+    }
+  }
 
   summarySheet.columns = [
     { width: 34 },

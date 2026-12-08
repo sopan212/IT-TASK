@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Camera, ImagePlus, Sparkles, Trash2, X } from 'lucide-react';
+import { Camera, ImagePlus, Loader2, Sparkles, Trash2, Wand2, X } from 'lucide-react';
 import {
   ACTIVITY_TYPES,
   DEPARTMENT_GROUPS,
@@ -15,6 +15,7 @@ import type { ITTask, ITTaskInput } from '../types/task';
 import type { ITAsset } from '../types/asset';
 import { compressImageToDataUrl } from '../utils/imageCompress';
 import { createMediaId, deleteMedia, saveMedia } from '../services/mediaService';
+import { parseQuickLogWithAI } from '../services/aiService';
 
 interface TaskFormModalProps {
   isOpen: boolean;
@@ -86,6 +87,9 @@ export function TaskFormModal({
   const [photoSizeKb, setPhotoSizeKb] = useState<number | null>(null);
   const [pendingFullPhoto, setPendingFullPhoto] = useState<string | null>(null);
   const [removedPhoto, setRemovedPhoto] = useState(false);
+  const [aiQuickNote, setAiQuickNote] = useState('');
+  const [aiParsing, setAiParsing] = useState(false);
+  const [aiError, setAiError] = useState<string | null>(null);
   const [form, setForm] = useState<ITTaskInput>({
     ticketCode: '',
     taskDate: getTodayDateString(),
@@ -120,6 +124,8 @@ export function TaskFormModal({
     setPhotoSizeKb(null);
     setPendingFullPhoto(null);
     setRemovedPhoto(false);
+    setAiQuickNote('');
+    setAiError(null);
 
     if (editingTask) {
       setForm({
@@ -290,6 +296,46 @@ export function TaskFormModal({
     }));
   };
 
+  const handleAIParse = async () => {
+    if (!aiQuickNote.trim()) return;
+    setAiParsing(true);
+    setAiError(null);
+    try {
+      const parsed = await parseQuickLogWithAI(aiQuickNote.trim(), assets);
+      const matchedAsset = parsed.matchedAssetCode
+        ? assets.find(
+            (a) =>
+              a.assetCode.toLowerCase() ===
+              parsed.matchedAssetCode.trim().toLowerCase()
+          )
+        : undefined;
+
+      setForm((prev) => ({
+        ...prev,
+        title: parsed.title || prev.title,
+        description: parsed.description || prev.description,
+        activityType: parsed.activityType || prev.activityType,
+        category: parsed.category || prev.category,
+        priority: parsed.priority || prev.priority,
+        status: parsed.status || prev.status,
+        location: parsed.location || prev.location,
+        requesterName: parsed.requesterName || prev.requesterName,
+        requesterUnit: parsed.requesterUnit || prev.requesterUnit,
+        durationMinutes: parsed.durationMinutes || prev.durationMinutes,
+        resolutionNotes: parsed.resolutionNotes || prev.resolutionNotes,
+        rootCause: parsed.rootCause || prev.rootCause,
+        assetTag: matchedAsset?.assetCode || parsed.matchedAssetCode || prev.assetTag,
+        assetId: matchedAsset?.id || prev.assetId,
+      }));
+    } catch (err) {
+      setAiError(
+        err instanceof Error ? err.message : 'Gagal mengisi form dengan AI.'
+      );
+    } finally {
+      setAiParsing(false);
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!form.title.trim()) return;
@@ -345,6 +391,54 @@ export function TaskFormModal({
         </div>
 
         <form onSubmit={handleSubmit} className="p-4 sm:p-6 space-y-4 sm:space-y-5 overflow-y-auto flex-1">
+          {/* AI Smart Quick-Log (only on create) */}
+          {!editingTask && (
+            <div className="bg-ugm-gold-soft/75 border border-ugm-gold-dark/45 rounded-xl p-3.5 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 text-xs font-bold text-black">
+                  <Wand2 className="w-3.5 h-3.5 text-ugm-blue" />
+                  <span>Smart Quick-Log (Isi Otomatis dengan AI)</span>
+                </div>
+                <span className="text-[10px] font-semibold text-ugm-blue bg-white px-2 py-0.5 rounded border border-ugm-blue/20">
+                  Opsional
+                </span>
+              </div>
+              <div className="flex flex-col sm:flex-row gap-2">
+                <input
+                  type="text"
+                  value={aiQuickNote}
+                  onChange={(e) => setAiQuickNote(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleAIParse();
+                    }
+                  }}
+                  placeholder="Contoh: Mic wireless R.401 mati sebelum kelas Pak Budi, ganti baterai 15 menit selesai"
+                  className="flex-1 rounded-lg border border-black/20 bg-white px-3 py-2 text-xs focus:outline-none focus:border-ugm-blue"
+                />
+                <button
+                  type="button"
+                  onClick={handleAIParse}
+                  disabled={aiParsing || !aiQuickNote.trim()}
+                  className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-ugm-blue hover:bg-ugm-blue-dark disabled:opacity-50 text-white text-xs font-bold cursor-pointer shrink-0"
+                >
+                  {aiParsing ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Sparkles className="w-3.5 h-3.5 text-ugm-gold" />
+                  )}
+                  <span>{aiParsing ? 'Memproses...' : 'Isi Form'}</span>
+                </button>
+              </div>
+              {aiError && (
+                <p className="text-[11px] text-red-800 bg-red-50 border border-red-200 rounded-md px-2.5 py-1.5">
+                  {aiError}
+                </p>
+              )}
+            </div>
+          )}
+
           {/* Quick Templates (only on create) */}
           {!editingTask && (
             <div className="bg-ugm-blue-soft/70 border border-ugm-blue/15 rounded-lg p-3.5 space-y-2">
