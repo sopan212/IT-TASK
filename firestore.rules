@@ -1,0 +1,447 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Assumed Data Model
+    // ===============================================================
+    //
+    // This security rules file assumes the following data structures:
+    //
+    // Collection: it_tasks
+    // Document ID: auto-generated taskId
+    // Fields:
+    //   - ticketCode: string (required, 1..40 chars) - Unique/sequential ticket code
+    //   - taskDate: string (required, matches ^\d{4}-\d{2}-\d{2}$) - Task date (YYYY-MM-DD)
+    //   - monthKey: string (required, matches ^\d{4}-\d{2}$ and equals taskDate[0:7]) - Month partition key
+    //   - startTime: string (required, matches ^\d{2}:\d{2}$) - Start time (HH:mm)
+    //   - endTime: string (required, matches ^\d{2}:\d{2}$) - End time (HH:mm)
+    //   - durationMinutes: number (required, 0 <= val <= 1440) - Duration in minutes
+    //   - title: string (required, 1..300 chars) - Task title
+    //   - description: string (required, 0..5000 chars) - Task description
+    //   - activityType: string (required, enum) - Incident | Service Request | Preventive Maintenance | Change / Project | Asset & Vendor
+    //   - category: string (required, enum) - Classroom & AV | Network & Wi-Fi | Hardware & Workstation | Software & Academic Apps | Account & SSO | Event & Seminar Support
+    //   - location: string (required, 0..200 chars) - Room or campus location
+    //   - requesterName: string (required, 0..200 chars) - Requester name
+    //   - requesterUnit: string (required, 0..200 chars) - Requester academic/admin unit
+    //   - priority: string (required, enum) - Critical | High | Medium | Low
+    //   - status: string (required, enum) - Open | In Progress | Pending | Resolved | Closed
+    //   - resolutionNotes: string (required, 0..5000 chars) - Resolution summary
+    //   - rootCause: string (required, 0..1000 chars) - Root cause analysis notes
+    //   - assetTag: string (required, 0..200 chars) - Hardware/AV asset identifier
+    //   - vendorNotes: string (required, 0..1000 chars) - Vendor or escalation notes
+    //   - completionPhoto: string (optional, <= 400000 chars, "" or data:image/(jpeg|jpg|png|webp);base64,...) - Compressed completion photo data URL
+    //   - completionPhotoName: string (optional, 0..200 chars) - Original uploaded photo filename
+    //   - createdByEmail: string (required, immutable, == request.auth.token.email on create) - Creator email
+    //   - createdAt: timestamp (required, immutable, == request.time on create) - Server creation timestamp
+    //   - updatedAt: timestamp (required, == request.time on create and update) - Server update timestamp
+    //
+    // Collection: it_assets
+    // Document ID: auto-generated assetId
+    // Fields:
+    //   - assetCode: string (required, 1..60 chars) - Asset inventory code
+    //   - serialNumber: string (required, 0..120 chars) - Manufacturer serial number
+    //   - deviceName: string (required, 1..200 chars) - Device/equipment name
+    //   - brandModel: string (required, 0..200 chars) - Brand and model
+    //   - category: string (required, enum) - Classroom & AV | Network & Wi-Fi | Komputer & Laptop | Printer & Scanner | Server & UPS | Periferal Lainnya
+    //   - location: string (required, 0..200 chars) - Room or campus location
+    //   - department: string (required, 0..200 chars) - Owning department/unit
+    //   - assignedTo: string (required, 0..200 chars) - Assigned PIC/user
+    //   - condition: string (required, enum) - Baik | Perlu Perawatan | Rusak | Servis Vendor | Retired
+    //   - purchaseDate: string (required, 0..40 chars) - Purchase date/year string
+    //   - warrantyEnd: string (required, 0..40 chars) - Warranty end date string
+    //   - specsNotes: string (required, 0..2000 chars) - Technical specs and notes
+    //   - assetPhoto: string (optional, <= 400000 chars, "" or data:image/(jpeg|jpg|png|webp);base64,...) - Compressed asset photo data URL
+    //   - assetPhotoName: string (optional, 0..200 chars) - Original uploaded asset photo filename
+    //   - createdByEmail: string (required, immutable, == request.auth.token.email on create) - Creator email
+    //   - createdAt: timestamp (required, immutable, == request.time on create) - Server creation timestamp
+    //   - updatedAt: timestamp (required, == request.time on create and update) - Server update timestamp
+    //
+    // ===============================================================
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    // Check if the user is authenticated
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Single-admin lock (restricted exclusively to the sole admin's verified Google account)
+    function isAdmin() {
+      // Sole authorized admin account for the IT Support Task Logbook
+      return isAuthenticated() &&
+             request.auth.token.email_verified == true &&
+             request.auth.token.email == 'sopan.mukti21@gmail.com';
+    }
+
+    // Validate required fields exist
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    // Validate that the document contains only the allowed fields
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    // Validate that immutable fields have not changed on update
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    // Validate string length on a map
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    // Validate YYYY-MM-DD date string format
+    function isValidTaskDate(dateStr) {
+      return dateStr is string && dateStr.matches("^\\d{4}-\\d{2}-\\d{2}$");
+    }
+
+    // Validate YYYY-MM month key format
+    function isValidMonthKey(monthStr) {
+      return monthStr is string && monthStr.matches("^\\d{4}-\\d{2}$");
+    }
+
+    // Validate HH:mm time string format
+    function isValidTimeString(timeStr) {
+      return timeStr is string && timeStr.matches("^\\d{2}:\\d{2}$");
+    }
+
+    // ===============================================================
+    // Domain Validators
+    // ===============================================================
+
+    function requiredTaskFields() {
+      return [
+        'ticketCode',
+        'taskDate',
+        'monthKey',
+        'startTime',
+        'endTime',
+        'durationMinutes',
+        'title',
+        'description',
+        'activityType',
+        'category',
+        'location',
+        'requesterName',
+        'requesterUnit',
+        'priority',
+        'status',
+        'resolutionNotes',
+        'rootCause',
+        'assetTag',
+        'vendorNotes',
+        'createdByEmail',
+        'createdAt',
+        'updatedAt'
+      ];
+    }
+
+    function allowedTaskFields() {
+      return [
+        'ticketCode',
+        'taskDate',
+        'monthKey',
+        'startTime',
+        'endTime',
+        'durationMinutes',
+        'title',
+        'description',
+        'activityType',
+        'category',
+        'location',
+        'requesterName',
+        'requesterUnit',
+        'priority',
+        'status',
+        'resolutionNotes',
+        'rootCause',
+        'assetTag',
+        'vendorNotes',
+        'completionPhoto',
+        'completionPhotoName',
+        'createdByEmail',
+        'createdAt',
+        'updatedAt'
+      ];
+    }
+
+    function mutableTaskFields() {
+      return [
+        'ticketCode',
+        'taskDate',
+        'monthKey',
+        'startTime',
+        'endTime',
+        'durationMinutes',
+        'title',
+        'description',
+        'activityType',
+        'category',
+        'location',
+        'requesterName',
+        'requesterUnit',
+        'priority',
+        'status',
+        'resolutionNotes',
+        'rootCause',
+        'assetTag',
+        'vendorNotes',
+        'completionPhoto',
+        'completionPhotoName',
+        'updatedAt'
+      ];
+    }
+
+    function isValidActivityType(val) {
+      return val is string && val in [
+        'Incident',
+        'Service Request',
+        'Preventive Maintenance',
+        'Change / Project',
+        'Asset & Vendor'
+      ];
+    }
+
+    function isValidCategory(val) {
+      return val is string && val in [
+        'Classroom & AV',
+        'Network & Wi-Fi',
+        'Hardware & Workstation',
+        'Software & Academic Apps',
+        'Account & SSO',
+        'Event & Seminar Support'
+      ];
+    }
+
+    function isValidPriority(val) {
+      return val is string && val in ['Critical', 'High', 'Medium', 'Low'];
+    }
+
+    function isValidStatus(val) {
+      return val is string && val in ['Open', 'In Progress', 'Pending', 'Resolved', 'Closed'];
+    }
+
+    function isValidOptionalPhotoDataUrl(data, field) {
+      return !(field in data) ||
+             (data[field] is string &&
+              data[field].size() <= 400000 &&
+              (data[field] == '' ||
+               data[field].matches("^data:image/(jpeg|jpg|png|webp);base64,.*$")));
+    }
+
+    function isValidOptionalPhotoName(data, field) {
+      return !(field in data) ||
+             (data[field] is string &&
+              data[field].size() <= 200);
+    }
+
+    // Full-document validator called on BOTH create and update
+    function isValidITTask(data) {
+      return hasOnlyAllowedFields(allowedTaskFields()) &&
+             hasRequiredFields(requiredTaskFields()) &&
+             isValidString(data.ticketCode, 1, 40) &&
+             isValidTaskDate(data.taskDate) &&
+             isValidMonthKey(data.monthKey) &&
+             data.monthKey == data.taskDate[0:7] &&
+             isValidTimeString(data.startTime) &&
+             isValidTimeString(data.endTime) &&
+             data.durationMinutes is number &&
+             data.durationMinutes >= 0 &&
+             data.durationMinutes <= 1440 &&
+             isValidString(data.title, 1, 300) &&
+             isValidString(data.description, 0, 5000) &&
+             isValidActivityType(data.activityType) &&
+             isValidCategory(data.category) &&
+             isValidString(data.location, 0, 200) &&
+             isValidString(data.requesterName, 0, 200) &&
+             isValidString(data.requesterUnit, 0, 200) &&
+             isValidPriority(data.priority) &&
+             isValidStatus(data.status) &&
+             isValidString(data.resolutionNotes, 0, 5000) &&
+             isValidString(data.rootCause, 0, 1000) &&
+             isValidString(data.assetTag, 0, 200) &&
+             isValidString(data.vendorNotes, 0, 1000) &&
+             isValidOptionalPhotoDataUrl(data, 'completionPhoto') &&
+             isValidOptionalPhotoName(data, 'completionPhotoName') &&
+             data.createdByEmail is string &&
+             data.createdByEmail.size() >= 3 &&
+             data.createdByEmail.size() <= 320 &&
+             data.createdAt is timestamp &&
+             data.updatedAt is timestamp;
+    }
+
+    function requiredAssetFields() {
+      return [
+        'assetCode',
+        'serialNumber',
+        'deviceName',
+        'brandModel',
+        'category',
+        'location',
+        'department',
+        'assignedTo',
+        'condition',
+        'purchaseDate',
+        'warrantyEnd',
+        'specsNotes',
+        'createdByEmail',
+        'createdAt',
+        'updatedAt'
+      ];
+    }
+
+    function allowedAssetFields() {
+      return [
+        'assetCode',
+        'serialNumber',
+        'deviceName',
+        'brandModel',
+        'category',
+        'location',
+        'department',
+        'assignedTo',
+        'condition',
+        'purchaseDate',
+        'warrantyEnd',
+        'specsNotes',
+        'assetPhoto',
+        'assetPhotoName',
+        'createdByEmail',
+        'createdAt',
+        'updatedAt'
+      ];
+    }
+
+    function mutableAssetFields() {
+      return [
+        'assetCode',
+        'serialNumber',
+        'deviceName',
+        'brandModel',
+        'category',
+        'location',
+        'department',
+        'assignedTo',
+        'condition',
+        'purchaseDate',
+        'warrantyEnd',
+        'specsNotes',
+        'assetPhoto',
+        'assetPhotoName',
+        'updatedAt'
+      ];
+    }
+
+    function isValidAssetCategory(val) {
+      return val is string && val in [
+        'Classroom & AV',
+        'Network & Wi-Fi',
+        'Komputer & Laptop',
+        'Printer & Scanner',
+        'Server & UPS',
+        'Periferal Lainnya'
+      ];
+    }
+
+    function isValidAssetCondition(val) {
+      return val is string && val in [
+        'Baik',
+        'Perlu Perawatan',
+        'Rusak',
+        'Servis Vendor',
+        'Retired'
+      ];
+    }
+
+    // Full-document validator called on BOTH create and update
+    function isValidITAsset(data) {
+      return hasOnlyAllowedFields(allowedAssetFields()) &&
+             hasRequiredFields(requiredAssetFields()) &&
+             isValidString(data.assetCode, 1, 60) &&
+             isValidString(data.serialNumber, 0, 120) &&
+             isValidString(data.deviceName, 1, 200) &&
+             isValidString(data.brandModel, 0, 200) &&
+             isValidAssetCategory(data.category) &&
+             isValidString(data.location, 0, 200) &&
+             isValidString(data.department, 0, 200) &&
+             isValidString(data.assignedTo, 0, 200) &&
+             isValidAssetCondition(data.condition) &&
+             isValidString(data.purchaseDate, 0, 40) &&
+             isValidString(data.warrantyEnd, 0, 40) &&
+             isValidString(data.specsNotes, 0, 2000) &&
+             isValidOptionalPhotoDataUrl(data, 'assetPhoto') &&
+             isValidOptionalPhotoName(data, 'assetPhotoName') &&
+             data.createdByEmail is string &&
+             data.createdByEmail.size() >= 3 &&
+             data.createdByEmail.size() <= 320 &&
+             data.createdAt is timestamp &&
+             data.updatedAt is timestamp;
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    match /it_tasks/{taskId} {
+      // Single-admin read access (supports both document get and monthly list queries)
+      allow read: if isAdmin();
+
+      // Create: sole admin only, full schema validation, server timestamps, creator email locked to auth token
+      allow create: if isAdmin() &&
+                       isValidITTask(request.resource.data) &&
+                       request.resource.data.createdByEmail == request.auth.token.email &&
+                       request.resource.data.createdAt == request.time &&
+                       request.resource.data.updatedAt == request.time;
+
+      // Update: sole admin only, full schema validation on resulting document (supports full & partial updates),
+      // immutable createdAt & createdByEmail preserved, updatedAt forced to server request.time
+      allow update: if isAdmin() &&
+                       isValidITTask(request.resource.data) &&
+                       areImmutableFieldsUnchanged(['createdAt', 'createdByEmail']) &&
+                       request.resource.data.diff(resource.data).affectedKeys().hasOnly(mutableTaskFields()) &&
+                       request.resource.data.createdAt == resource.data.createdAt &&
+                       request.resource.data.createdByEmail == resource.data.createdByEmail &&
+                       request.resource.data.updatedAt == request.time;
+
+      // Delete: sole admin only
+      allow delete: if isAdmin();
+    }
+
+    match /it_assets/{assetId} {
+      // Single-admin read access (supports both document get and ordered list queries)
+      allow read: if isAdmin();
+
+      // Create: sole admin only, full schema validation, server timestamps, creator email locked to auth token
+      allow create: if isAdmin() &&
+                       isValidITAsset(request.resource.data) &&
+                       request.resource.data.createdByEmail == request.auth.token.email &&
+                       request.resource.data.createdAt == request.time &&
+                       request.resource.data.updatedAt == request.time;
+
+      // Update: sole admin only, full schema validation on resulting document (supports full & partial updates),
+      // immutable createdAt & createdByEmail preserved, updatedAt forced to server request.time
+      allow update: if isAdmin() &&
+                       isValidITAsset(request.resource.data) &&
+                       areImmutableFieldsUnchanged(['createdAt', 'createdByEmail']) &&
+                       request.resource.data.diff(resource.data).affectedKeys().hasOnly(mutableAssetFields()) &&
+                       request.resource.data.createdAt == resource.data.createdAt &&
+                       request.resource.data.createdByEmail == resource.data.createdByEmail &&
+                       request.resource.data.updatedAt == request.time;
+
+      // Delete: sole admin only
+      allow delete: if isAdmin();
+    }
+
+    // Default deny everything else
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

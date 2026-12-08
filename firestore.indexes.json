@@ -1,0 +1,13 @@
+{
+  "indexes": [
+    {
+      "collectionGroup": "it_tasks",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "monthKey", "order": "ASCENDING" },
+        { "fieldPath": "taskDate", "order": "DESCENDING" }
+      ]
+    }
+  ],
+  "fieldOverrides": []
+}

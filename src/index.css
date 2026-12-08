@@ -1,0 +1,116 @@
+@import "tailwindcss";
+
+/*
+ * Official UGM Brand Fonts (Gama Sans & Gama Serif)
+ * Place official font files from UGM Brand Guidelines (brand.ugm.ac.id)
+ * into /public/fonts/ to activate them automatically.
+ * Falls back cleanly to Plus Jakarta Sans & Source Serif 4.
+ */
+@font-face {
+  font-family: "Gama Sans";
+  src:
+    local("Gama Sans"),
+    local("Gama-Sans"),
+    url("/fonts/GamaSans-Regular.woff2") format("woff2"),
+    url("/fonts/GamaSans-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Gama Sans";
+  src:
+    local("Gama Sans Medium"),
+    local("Gama-Sans Medium"),
+    url("/fonts/GamaSans-Medium.woff2") format("woff2"),
+    url("/fonts/GamaSans-Medium.ttf") format("truetype");
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Gama Sans";
+  src:
+    local("Gama Sans SemiBold"),
+    local("Gama-Sans SemiBold"),
+    url("/fonts/GamaSans-SemiBold.woff2") format("woff2"),
+    url("/fonts/GamaSans-SemiBold.ttf") format("truetype");
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Gama Sans";
+  src:
+    local("Gama Sans Bold"),
+    local("Gama-Sans Bold"),
+    url("/fonts/GamaSans-Bold.woff2") format("woff2"),
+    url("/fonts/GamaSans-Bold.ttf") format("truetype");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Gama Serif";
+  src:
+    local("Gama Serif"),
+    local("Gama-Serif"),
+    url("/fonts/GamaSerif-Regular.woff2") format("woff2"),
+    url("/fonts/GamaSerif-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Gama Serif";
+  src:
+    local("Gama Serif Bold"),
+    local("Gama-Serif Bold"),
+    url("/fonts/GamaSerif-Bold.woff2") format("woff2"),
+    url("/fonts/GamaSerif-Bold.ttf") format("truetype");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@theme {
+  /* UGM CMYK Color Palette */
+  /* C100 M035 Y000 K060 -> #004266 */
+  --color-ugm-blue: #004266;
+  --color-ugm-blue-dark: #002F4A;
+  --color-ugm-blue-light: #0A5B87;
+  --color-ugm-blue-soft: #EBF3F7;
+
+  /* C000 M018 Y100 K000 -> #FFD100 */
+  --color-ugm-gold: #FFD100;
+  --color-ugm-gold-dark: #D9B000;
+  --color-ugm-gold-soft: #FFF9DB;
+
+  /* C000 M000 Y000 K100 -> #000000 */
+  --color-ugm-black: #000000;
+
+  --font-sans: "Gama Sans", "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-serif: "Gama Serif", "Source Serif 4", ui-serif, Georgia, serif;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    color: #000000;
+  }
+
+  h1,
+  h2,
+  .font-editorial {
+    font-family: var(--font-serif);
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
